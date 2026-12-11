@@ -62,16 +62,23 @@ Support configurable always-on-top and compact counting modes. Remember window s
 
 Click the image once to anchor the marker. Show typed digits temporarily beside it. Enter or a second click confirms the value at the original location. The confirming click must not create another marker. Keep the input tied to its original image.
 
-### Proposed Edit workflow
+### Edit workflow
 
 Keep the same category rows in both modes. Selecting a category chooses what to edit. Selecting a marker chooses which object receives the edit. Neither selection alone changes data. Keep the active category selected across markers.
 
 Show the selected marker's assignment beside the category name and keep image-wide counts right-aligned. A read-only check mark indicates plain membership, a number or level shows an assigned value, and a dash means unassigned. Use a row highlight for the active category. Avoid a separate enable checkbox.
 
-- **Plain:** Space toggles the active tag and stays on the marker. Right moves on without changing assignments.
+- **Plain:** Space toggles the active tag and stays on the marker. Enter assigns the tag and advances. If already assigned, Enter keeps the tag and advances. Right skips without changing assignments.
 - **Integer:** Type directly to assign or replace a value. Enter saves and advances in Edit mode. Zero is a valid assignment.
-- **Ordinal:** Choose a level directly from a compact list for the active row.
+- **Ordinal:** Show the numbered levels while the category is active. Type a level number or cycle with + and −. Enter confirms and advances.
 - **Clear:** A dedicated command removes only the active assignment. The marker and other assignments survive.
+
+Proposed layout for the ordinal reference directly below the active row. Highlight the pending choice and keep the reference visible in compact mode. The example level names are user-defined.
+
+```text
+Intensity                 High    110
+1 Absent   2 Low   3 Medium   [4 High]
+```
 
 Test a full review pass with the pointer over the image. Verify that the user can classify consecutive markers without returning to the panel, that typing in text fields leaves markers alone and that changing focus never applies a value to another image.
 
@@ -86,12 +93,19 @@ In Edit mode, clicking empty space must never place a marker. Removing even the 
 
 ### Edit mode decisions
 
-- Click a marker to select it directly. Next and Previous step through markers in creation order.
+- Click a marker to select it without changing any assignment. Modifier-click applies the active category to the clicked marker. Next and Previous step through markers in creation order.
 - On selection, go to the marker's Z slice, center and highlight it, and preserve the user's zoom and displayed fluorescence channel.
 - Filter by whether a chosen category is assigned or absent. For plain categories, test membership. For integer and ordinal categories, test whether a value exists. Zero counts as assigned.
 - Leave interpretation to the user. An absent tag carries no implied result or review status.
 - Keep the selection on the current marker during ordinary edits. Support keyboard navigation and editing. For integer categories, typing a number and pressing Enter explicitly saves the value and advances to the next matching marker.
 - Shift + drag repositions a marker while preserving its ID, creation order and assignments.
+- At the final matching marker, commit any confirmed edit and stay on that marker. Show a subtle end-of-list message in the status line. Never wrap to the first marker.
+
+### Undo and redo
+
+Each initialized image has its own undo and redo history. Cover marker creation, deletion and movement, tag assignment and removal, integer and ordinal edits, and category configuration changes. Restore affected assignments and counts when undoing a category change.
+
+Check independence by editing A, editing B and undoing in B. Switch to A and undo its edit. Return to B and verify that redo still restores only B's edit.
 
 ### Proposed keyboard shortcuts
 
@@ -321,6 +335,6 @@ In this example B supplies the only double assignment. A defines both categories
 ### 3. Editing and counting controls
 
 - If an ordinary edit makes the current marker fail the filter, how should it appear until the user moves on?
-- What should happen at the end of a sequence?
+- Which modifier should apply a category on click without conflicting with ImageJ or Shift + drag?
 - How should users define and revise ordinal levels?
 - Which keyboard and wheel bindings work alongside ImageJ zoom and stack navigation?
