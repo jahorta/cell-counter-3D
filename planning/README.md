@@ -125,6 +125,78 @@ With Nucleus, GFP+ and RFP+ visible in that order, a marker has a 5 px center an
 4. Shift + drag the second marker. Check that its count, identity and place in the sequence remain unchanged.
 5. Initialize B from A and place a marker at the same coordinates. Verify that B inherited the category definitions and has only its own marker. Return to A and confirm all three markers are intact.
 
+## Saving and loading decisions
+
+- Save one native annotation file per image. Export data separately as CSV.
+- Load only on request through **Load annotations** or by dropping an annotation file onto the plugin. Initialization does not search for or open annotation files.
+- Write periodic recovery copies separately from the primary file. Only an explicit save updates the primary file. Let users choose whether to restore a recovery copy.
+- When closing an image with unsaved annotations, offer **Save**, **Discard** and **Cancel**. A failed or cancelled save must leave the work available.
+- Preserve the image filename and dimensions (X, Y, Z, C, T), plugin and format versions, category definitions including ordinal levels, colors, order and visibility, marker IDs, coordinates, creation order and assignments.
+- Omit image pixels, spatial calibration, timestamps, selection, navigation filters and additional metadata. Legacy file import is outside the initial scope.
+
+### Proposed native format
+
+Use UTF-8 INI sections in a single file such as `sample.cc3d.ini`. Keep definitions separate from compact marker rows. This is a proposal for discussion. Version numbers and coordinates below are illustrative.
+
+```ini
+[file]
+format=1
+plugin=0.0.1
+
+[image]
+name=sample.tif
+x=1024
+y=1024
+z=20
+c=3
+t=1
+
+[categories]
+order=nucleus,gfp,puncta,intensity
+
+[nucleus]
+name=Nucleus
+type=plain
+color=3366FF
+visible=true
+
+[gfp]
+name=GFP+
+type=plain
+color=00CC55
+visible=true
+
+[puncta]
+name=Puncta
+type=integer
+color=FFCC00
+visible=true
+
+[intensity]
+name=Intensity
+type=ordinal
+color=DD55AA
+visible=false
+level1=Low
+level2=Medium
+level3=High
+
+[markers]
+1=120,85,4,nucleus,gfp,puncta:7,intensity:2
+2=230,90,4,nucleus,puncta:0
+3=310,92,5,nucleus
+```
+
+Each key is a permanent marker ID. Values start with X, Y and Z, followed by assigned categories only. Plain tags stand alone. Integer values and ordinal level IDs follow a colon. Marker 2 has an explicit zero and marker 3 has no Puncta assignment. Use increasing IDs to preserve creation order even if an INI reader reorders keys.
+
+Use stable, unique category IDs with a restricted alphabet and reserve section names used by the format. Display names can change independently. Marker rows need a small parser because INI treats them as strings. Define escaping and coordinate conventions before implementation.
+
+### Proposed save and load checks
+
+- Reorder and rename categories, save and reopen. Check that all marker assignments, including zero and absent values, survive unchanged.
+- Validate a dropped file before replacing any annotations. Report invalid rows and duplicate IDs without partially loading a file.
+- After a simulated interruption, verify that recovery preserves the last manually saved file.
+
 ## Open design questions
 
 ### 1. Multi-image workspace
@@ -132,11 +204,9 @@ With Nucleus, GFP+ and RFP+ visible in that order, a marker has a 5 px center an
 - What categories should the first initialized image receive?
 - What if there is no valid previous category?
 - Should the first click on an inactive image also place a marker?
-### 2. Saving and reopening annotations
 
-- Should users save each image independently, save a whole workspace or have both options?
-- Should the plugin look for annotations beside an image when the user initializes it?
-- How should unsaved work be handled on close or after an interruption?
+### 2. Reusable category configurations
+
 - Should category definitions, colors and order be reusable across sessions without loading any markers?
 
 ### 3. Editing and counting controls
