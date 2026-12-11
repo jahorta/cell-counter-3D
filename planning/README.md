@@ -44,16 +44,29 @@ Users can introduce a category at any time. Existing markers remain unchanged un
 3. Review the same markers for RFP+. A double-positive nucleus keeps both tags and its original puncta count.
 4. Correct a count or remove a tag without changing the number of markers. Leave unrelated objects, such as vessels, without a puncta assignment.
 
-Support direct integer entry, keyboard increments and decrements, and scroll-wheel counting. Exact bindings remain open.
+Support direct integer entry, keyboard increments and decrements, and scroll-wheel counting.
 
-## Proposed interaction modes
+## Interaction modes
 
 | Mode | Actions |
 | --- | --- |
-| Add / Remove | Place markers with the active category or deliberately remove markers. |
+| Add / Remove | Place markers with exactly one active category or deliberately remove markers. |
 | Edit | Select an existing marker, step forward or backward and change its categories and values. Disable marker creation and deletion for both mouse and keyboard input. |
 
 In Edit mode, clicking empty space must never place a marker. Removing even the final tag must preserve the marker. Test a complete review pass and verify that the set of marker IDs stays unchanged.
+
+### Edit mode decisions
+
+- Click a marker to select it directly. Next and Previous step through markers in creation order.
+- On selection, go to the marker's Z slice, center and highlight it, and preserve the user's zoom and displayed fluorescence channel.
+- Filter by whether a chosen category is assigned or absent. For plain categories, test membership. For integer and ordinal categories, test whether a value exists. Zero counts as assigned.
+- Leave interpretation to the user. An absent tag carries no implied result or review status.
+- Keep the selection on the current marker during ordinary edits. Support keyboard navigation and editing. For integer categories, typing a number and pressing Enter explicitly saves the value and advances to the next matching marker.
+- Shift + drag repositions a marker while preserving its ID, creation order and assignments.
+
+### Proposed keyboard shortcuts
+
+Use Left and Right for Previous and Next, Space to toggle a plain tag, and + and − to adjust an integer. Reserve ordinary wheel movement for ImageJ and test a modifier for count adjustment. The number followed by Enter shortcut is confirmed.
 
 ### Implementation proposals
 
@@ -63,16 +76,11 @@ Keep pending edits tied to their original image and marker even when focus chang
 
 ## Proposed walkthrough
 
-1. Open and initialize stacks A and B using one panel. In A, mark a nucleus on slice 3, classify it as GFP positive and enter 7 puncta.
-2. Switch to B. At the same coordinates and slice, mark a nucleus with 0 puncta. Add a second plain marker and leave its count blank.
-3. Return to A. Change 7 to 9. Verify that the existing label updates, the classification remains and B is unchanged.
-
-| Image | Nuclei marked | Nuclei scored | Total recorded puncta |
-| --- | ---: | ---: | ---: |
-| A | 1 | 1 | 9 |
-| B | 2 | 1 | 0 |
-
-Zero means the observer counted and found none. A blank means unscored. Exclude blanks from the denominator when calculating mean puncta per scored nucleus.
+1. Initialize A and place three markers using Nucleus. Switch to Edit and assign Puncta values of 7 and 0 to the first two. Leave the third without Puncta.
+2. Filter for markers with Puncta. Next visits the first two in creation order. The opposite filter includes only the third.
+3. Clear the filter. Click the first marker, add GFP+ and confirm that selection stays on it. Select Puncta, type 12 and press Enter. Verify that the first marker retains GFP+ and the second becomes selected with its original value of 0.
+4. Shift + drag the second marker. Check that its count, identity and place in the sequence remain unchanged.
+5. Initialize B from A and place a marker at the same coordinates. Verify that B inherited the category definitions and has only its own marker. Return to A and confirm all three markers are intact.
 
 ## Open design questions
 
@@ -83,15 +91,15 @@ Zero means the observer counted and found none. A blank means unscored. Exclude 
 - Should the first click on an inactive image also place a marker?
 - Should users save annotations per image, save a workspace or have both options? How should closing an image with unsaved edits work?
 
-### 2. Categories and review
+### 2. Visualization
 
-- Should absence of GFP+ be sufficient, or should users be able to record that they reviewed a marker and found no fluorescence?
-- When placing a Puncta marker, should users be able to apply Nucleus in the same click?
-- Which category labels or values should appear when several apply?
-- How should users define and revise ordinal levels?
+- How should a marker with several categories appear? Which values should be visible alongside it?
+- Should markers on nearby Z slices be visible? How should the selected marker stand out?
+- Should filtering hide excluded markers, dim them or affect only navigation?
 
 ### 3. Editing and counting controls
 
-- Should review include every marker or allow filtering by category? What order should Next and Previous follow?
-- Should navigation change the Z slice and center the selected marker? Should assigning a tag advance automatically?
-- How should keyboard and wheel counting coexist with ImageJ zoom and stack navigation?
+- If an ordinary edit makes the current marker fail the filter, how should it appear until the user moves on?
+- What should happen at the end of a sequence?
+- How should users define and revise ordinal levels?
+- Which keyboard and wheel bindings work alongside ImageJ zoom and stack navigation?
