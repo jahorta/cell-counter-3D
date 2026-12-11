@@ -319,6 +319,36 @@ In this example B supplies the only double assignment. A defines both categories
 - Deselect the only file containing A+B+C and verify that its combination column disappears.
 - Include a malformed file, a file missing C and a file defining B with a different type. Verify that the preview reports each issue and that the malformed file contributes no row.
 
+## Technical target
+
+Build a fresh Java 21 implementation for Fiji. The existing skeleton is historical context. Deliver one JAR for the ImageJ plugins directory, using the ImageJ APIs supplied by Fiji and minimizing additional dependencies. Verify installation on a Fiji instance running Java 21. Prototype directly in Swing and ImageJ.
+
+## Proposed data architecture
+
+### One independent store per image
+
+Keep the annotation model in plain Java. A Fiji adapter associates each initialized ImagePlus with a session by instance identity. Keep selection, pending input, filters and undo history in that session. The control panel can share the active category and global display preferences.
+
+- Give markers permanent IDs for files and undo. Assign compact internal row numbers in creation order. Map IDs to rows on load. A large ID from a file should never dictate array size.
+- Store X, Y and Z by row. Track live rows with a Java BitSet. Append new rows, clear the live bit on deletion and restore the same row on undo. Rebuild compact rows on reload. Monitor memory if sessions accumulate many deleted rows.
+- Use a growable list of primitive row numbers per Z slice. Store each live row in exactly one slice. A reverse position per row allows removal by swapping the last entry into its place. Review order comes from the row numbers, independently of drawing order.
+- Keep category definitions in a registry by stable ID. Store display order separately. Each category has a BitSet for assignment, a running assignment count and, for integer or ordinal categories, a growable int array indexed by row. Ordinal values reference stable level IDs. Resolve labels and order from the definition.
+- Plain tags need only the assignment bit. Read a value only when assigned. Clearing a value clears membership. Zero remains available as data. Cache the ordered list of visible category references when display settings change.
+
+### Operations and tradeoffs
+
+For a thick slice, visit only the relevant Z lists, clipped to the stack bounds. Use Fiji's logical Z coordinate independently of channel and time. Cull offscreen markers before reading ring assignments, allowing for the marker radius at the current zoom. With S slices, K candidate markers, V onscreen markers and C visible categories, work scales as O(S + K + V × C). Show-all mode can visit every live marker. If dense planes or click selection prove slow, measure an XY grid for viewport and hit queries.
+
+Given a row and category reference, reading assignment or value takes constant time. Reading every category for one marker scales with the number of categories. Category columns favor fast filtering and adding categories without rewriting existing marker records. They cost memory for unused numerical entries. Reconsider sparse storage for many rarely assigned numeric categories.
+
+For review, intersect live rows with assignment bits or subtract assignment bits for the unassigned filter. Use nextSetBit and previousSetBit to skip irrelevant rows. Cache the active filter and update affected bits after edits. BitSet traversal can scan multiple words across long gaps.
+
+### Consistency and performance checks
+
+Route edits, undo and redo through the same mutation methods. Update slice membership, assignments, counters and filter results together. Keep painting read-only. Run file operations off the Swing event thread using consistent snapshots for saves. Process folder exports one file at a time and retain counts for final column selection.
+
+Compare index results with a full scan after randomized add, move, delete, reclassify, undo and redo sequences. Benchmark evenly distributed stacks, dense single planes and show-all mode in Fiji. Measure candidate lookup, painting, click selection, allocation and memory separately. Record median and 95th percentile timings before deciding on further indexes.
+
 ## Open design questions
 
 ### 1. Multi-image workspace
