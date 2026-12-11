@@ -7,7 +7,7 @@ Discussion draft. This describes proposed behavior, not features available in th
 - Use one control panel to annotate several open ImageJ images or Z-stacks without ending the session when switching files.
 - Treat each image as independent. Users assemble corresponding images in ImageJ before annotation. The plugin does not register or link separate images, synchronize their views or propagate markers between them. Editing or deleting a marker in one image leaves every other image unchanged.
 - Keep multidimensional markers. Allow plain marks, integer counts and ordinal ratings on the same object.
-- Mark a nucleus once and display its puncta count beside it. Recording seven puncta should require only one marker.
+- Mark a nucleus once and store its puncta count on that marker. Recording seven puncta should require only one marker.
 
 ## Workspace decisions
 
@@ -23,7 +23,7 @@ Initialize A with Neuron. Initialize B from A and add Microglia to B alone. Use 
 
 ### Proposed rendering test
 
-Keep marker data independent of drawing code. Test overlays with dense labels, zoom, pan, Z navigation and existing user overlays. Check that labels stay aligned, edits redraw promptly and removing plugin annotations preserves other overlays. If overlays prove cumbersome, repeat these checks with canvas drawing.
+Keep marker data independent of drawing code. Test overlays with dense markers, zoom, pan, Z navigation and existing user overlays. Check that circles stay aligned, edits redraw promptly and removing plugin annotations preserves other overlays. If overlays prove cumbersome, repeat these checks with canvas drawing.
 
 ## Marker and category decisions
 
@@ -72,7 +72,32 @@ Use Left and Right for Previous and Next, Space to toggle a plain tag, and + and
 
 Replace the ten fixed slots in [CellCounter3DMarker](../src/main/java/cc3d/CellCounter3DMarker.java) with assignments keyed by stable category IDs. Keep marker identity and X/Y/Z coordinates separate from assignments so that reclassification preserves location and category renaming preserves observations.
 
-Keep pending edits tied to their original image and marker even when focus changes or two images share a title. Display the active category's value beside the marker on its Z slice.
+Keep pending edits tied to their original image and marker even when focus changes or two images share a title.
+
+## Marker visualization
+
+### Thick slices
+
+A marker has one stored Z position. To help prevent recounting objects that span several slices, show it with a filled center on its own slice and within a configurable number of slices above and below it. Include both boundaries. Showing the same marker on multiple slices never increases the count.
+
+| Current slice relative to the marker | Default | Show on all slices checked |
+| --- | --- | --- |
+| Within the thick slice, including the placement slice | Filled center | Filled center |
+| Outside the thick slice | Hidden | Hollow center |
+
+For example, with a radius of 2 and a marker on slice 10, slices 8 through 12 show a filled center. On slices 7 and 13 the marker is hidden unless **Show on all slices** is checked. The radius here is illustrative.
+
+### Category rings
+
+- Start with a circular center and one concentric ring per additional category. Use a category's color when assigned and black when unassigned. An integer value of zero is assigned.
+- Draw outlines 1 screen pixel thick with 2 transparent pixels between adjacent circles. Keep marker dimensions constant on screen as the image zoom changes.
+- Changing Z affects the center fill. Keep the category rings consistent across visible slices. Other rendering strategies can be considered later.
+
+### Inspection and visibility
+
+- Leave text labels off by default. Right-click a marker for a tooltip with its ID, original Z slice, category names, integer values and ordinal levels.
+- Let users hide filtered-out markers, dim them or leave them visible while restricting navigation to matches.
+- Hold a shortcut to hide all plugin annotations temporarily. Release it to restore the current view, respecting filters and Z visibility. Preserve other ImageJ overlays.
 
 ## Proposed walkthrough
 
@@ -93,9 +118,9 @@ Keep pending edits tied to their original image and marker even when focus chang
 
 ### 2. Visualization
 
-- How should a marker with several categories appear? Which values should be visible alongside it?
-- Should markers on nearby Z slices be visible? How should the selected marker stand out?
-- Should filtering hide excluded markers, dim them or affect only navigation?
+- Which category occupies the center? Should all markers follow the same category order from the center outward?
+- What default thick-slice radius and center diameter should the plugin use?
+- How should the selected marker stand out, especially when a black circle falls on a dark background?
 
 ### 3. Editing and counting controls
 
