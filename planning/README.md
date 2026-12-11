@@ -225,7 +225,7 @@ Use stable, unique category IDs with a restricted alphabet and reserve section n
 
 ### Live counts and combinations
 
-Counting markers that satisfy a combination of categories is a primary feature. A marker contributes once to each combination it matches, regardless of how many slices display it. A condition on an absent tag tests assignment only. It carries no biological interpretation.
+Counting markers that satisfy a combination of categories is a primary feature. A marker contributes to only one exact combination, regardless of how many slices display it. A condition on an absent tag tests assignment only. It carries no biological interpretation.
 
 Show the active image's total marker count and update each category's assigned marker count as annotations change. For example, three markers with Puncta values of 7, 0 and unassigned give a Puncta count of **2**. Changing 7 to 12 leaves that count unchanged. Clearing the zero assignment reduces it to **1**.
 
@@ -239,13 +239,19 @@ Show the active image's total marker count and update each category's assigned m
 
 Choose a folder of saved `.cc3dini` files and generate a combined count CSV directly from them. Users can finish counting, close their images and run the export later without reopening the source images. Use the saved annotations on disk and leave open image sessions unchanged.
 
+1. Offer **Include subfolders** and preview detected count files. Let users select or deselect individual files.
+2. Report malformed files by path and reason. Continue with valid files.
+3. Compare the selected valid files by exact category name, including case and spaces. Treat GFP+, gfp+ and GFP + as distinct. Warn if category sets differ or if the same name has different types. Identify the affected files and categories so users can revise their selection. Category order alone does not trigger a warning.
+4. Recompute warnings and CSV columns from the final selection.
+
 ### Combination controls during export
 
 Scan the entire export selection first. If any marker has two or more assigned categories, show the combination controls in the export dialog. Keep these controls separate from live visualization and review filters.
 
-- Generate an exhaustive table of observed combinations across the selected images. The proposed default groups markers by their exact set of assigned categories. A marker carrying A, B and C contributes to the exact A+B+C group. It still contributes to each individual category count.
-- Let users define named combinations and save them with category templates. Require assigned, require unassigned or ignore each category. All specified conditions must hold. A rule requiring A and B while ignoring C also counts markers carrying A, B and C.
-- Support integer equality, thresholds and inclusive ranges, plus ordinal equality and comparisons by level order. Missing values fail value comparisons. Zero is a valid integer.
+- Generate exhaustive **exclusive** combinations from observed assignments. A marker with A, B and C contributes to A+B+C only. Its individual category counts still increment for A, B and C. Inclusive intersections are left to external scripts reading `.cc3dini` files.
+- For each integer or ordinal category independently, let users group by assignment alone or separate by recorded value. For example, Nucleus with Puncta values 0 and 7 yields one group of two or two groups of one. Zero remains distinct from an absent assignment.
+- Save named combinations with templates. Use assigned, unassigned and ignore conditions to select which exact groups to export. Ignoring C can select both A+B and A+B+C, which remain separate columns.
+- Support integer equality, thresholds and ranges, plus ordinal equality and comparisons by level order. Missing values fail value comparisons.
 
 ### Combined CSV
 
@@ -264,11 +270,11 @@ Write one row per image with its identifier, total markers, individual category 
 
 In this example B supplies the only double assignment. A defines both categories. C lacks the RFP+ definition. Exporting A and C alone removes the combination column. A marker visible on multiple slices still contributes once.
 
-### Folder export questions
+### Proposed export checks
 
-- Should the folder picker offer an option to include subfolders?
-- How should the exporter handle identical category names with incompatible definitions across files?
-- Should automatic combinations include exact sets only, or inclusive intersections too?
+- Export two markers with A+B and A+B+C. Expect one in each exact group and two each in the A and B category totals.
+- Deselect the only file containing A+B+C and verify that its combination column disappears.
+- Include a malformed file, a file missing C and a file defining B with a different type. Verify that the preview reports each issue and that the malformed file contributes no row.
 
 ## Open design questions
 
