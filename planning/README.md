@@ -151,7 +151,7 @@ Save a named template, restart ImageJ and initialize an image. Verify the catego
 
 ## Saving and loading decisions
 
-- Save one native annotation file per image. Export data separately as CSV.
+- Save one native annotation file per image. Export counts separately as CSV.
 - Load only on request through **Load annotations** or by dropping an annotation file onto the plugin. Initialization does not search for or open annotation files.
 - Write periodic recovery copies separately from the primary file. Only an explicit save updates the primary file. Let users choose whether to restore a recovery copy.
 - When closing an image with unsaved annotations, offer **Save**, **Discard** and **Cancel**. A failed or cancelled save must leave the work available.
@@ -220,6 +220,32 @@ Use stable, unique category IDs with a restricted alphabet and reserve section n
 - Reorder and rename categories, save and reopen. Check that all marker assignments, including zero and absent values, survive unchanged.
 - Validate a dropped file before replacing any annotations. Report invalid rows and duplicate IDs without partially loading a file.
 - After a simulated interruption, verify that recovery preserves the last manually saved file.
+
+## Counting and export
+
+### Live counts and combinations
+
+Counting markers that satisfy a combination of categories is a primary feature. A marker contributes once to each combination it matches, regardless of how many slices display it. A condition on an absent tag tests assignment only. It carries no biological interpretation.
+
+Show the active image's total marker count and update each category's assigned marker count as annotations change. For example, three markers with Puncta values of 7, 0 and unassigned give a Puncta count of **2**. Changing 7 to 12 leaves that count unchanged. Clearing the zero assignment reduces it to **1**.
+
+### Export scope
+
+- Support CSV export for the active image, a separate CSV for each initialized image, or a combined CSV with an image identifier.
+- Export an annotated copy of the current slice or the entire Z-stack. Preserve the source pixels.
+- Defer one-row-per-marker CSV and ImageJ Results Table integration. Scripts can read individual observations from the native `.cc3dini` file. Leave sums, averages and other statistics to downstream tools.
+
+### Proposed combination workflow
+
+Use the same category conditions for counting and review. Give each category three choices — require assigned, require unassigned or ignore. Count markers satisfying all selected conditions.
+
+For example, mark three nuclei. Assign GFP+ to the first two and RFP+ to the second and third. Requiring Nucleus and GFP+ counts **2**. Also requiring RFP+ counts **1**. Requiring RFP+ to be unassigned instead counts **1**, the first nucleus. Ignoring a category leaves it unconstrained.
+
+### Open export questions
+
+- Should users name and save specific combinations, generate every observed combination or both?
+- Should conditions also support integer thresholds and specific ordinal levels?
+- Should the CSV contain one row per image or one row per image and count? How should a missing category definition be distinguished from a valid count of zero?
 
 ## Open design questions
 
