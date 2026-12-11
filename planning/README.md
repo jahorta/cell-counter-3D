@@ -137,7 +137,7 @@ The first image starts empty even when saved templates exist. From the empty pan
 | Load categories only | Read definitions from a `.cc3dini` annotation file without importing markers or source image metadata. |
 | Load annotations | Read categories, markers and their assignments for the image. |
 
-Templates preserve names, types, ordinal levels, colors, order and visibility. They contain no markers. Applying a template gives the image an independent copy.
+Templates preserve names, types, ordinal levels, colors, order, visibility and saved combination rules. They contain no markers. Applying a template gives the image an independent copy.
 
 ### Applying a configuration to an annotated image
 
@@ -235,17 +235,40 @@ Show the active image's total marker count and update each category's assigned m
 - Export an annotated copy of the current slice or the entire Z-stack. Preserve the source pixels.
 - Defer one-row-per-marker CSV and ImageJ Results Table integration. Scripts can read individual observations from the native `.cc3dini` file. Leave sums, averages and other statistics to downstream tools.
 
-### Proposed combination workflow
+### Export Count Folder
 
-Use the same category conditions for counting and review. Give each category three choices — require assigned, require unassigned or ignore. Count markers satisfying all selected conditions.
+Choose a folder of saved `.cc3dini` files and generate a combined count CSV directly from them. Users can finish counting, close their images and run the export later without reopening the source images. Use the saved annotations on disk and leave open image sessions unchanged.
 
-For example, mark three nuclei. Assign GFP+ to the first two and RFP+ to the second and third. Requiring Nucleus and GFP+ counts **2**. Also requiring RFP+ counts **1**. Requiring RFP+ to be unassigned instead counts **1**, the first nucleus. Ignoring a category leaves it unconstrained.
+### Combination controls during export
 
-### Open export questions
+Scan the entire export selection first. If any marker has two or more assigned categories, show the combination controls in the export dialog. Keep these controls separate from live visualization and review filters.
 
-- Should users name and save specific combinations, generate every observed combination or both?
-- Should conditions also support integer thresholds and specific ordinal levels?
-- Should the CSV contain one row per image or one row per image and count? How should a missing category definition be distinguished from a valid count of zero?
+- Generate an exhaustive table of observed combinations across the selected images. The proposed default groups markers by their exact set of assigned categories. A marker carrying A, B and C contributes to the exact A+B+C group. It still contributes to each individual category count.
+- Let users define named combinations and save them with category templates. Require assigned, require unassigned or ignore each category. All specified conditions must hold. A rule requiring A and B while ignoring C also counts markers carrying A, B and C.
+- Support integer equality, thresholds and inclusive ranges, plus ordinal equality and comparisons by level order. Missing values fail value comparisons. Zero is a valid integer.
+
+### Combined CSV
+
+Write one row per image with its identifier, total markers, individual category counts and combination counts. Determine the columns across the complete export selection before writing any rows.
+
+- Include a combination column only if at least one marker matches somewhere in the dataset. Apply this rule to automatic and named combinations.
+- Write zero when the relevant categories exist but no marker matches in that image.
+- Leave the cell blank when the image lacks a required category definition. An undefined category cannot satisfy an explicit unassigned condition.
+- Preserve individual category columns even if no marker uses them.
+
+| Image | Total | GFP+ | RFP+ | GFP+ & RFP+ |
+| --- | ---: | ---: | ---: | ---: |
+| A.tif | 3 | 2 | 1 | 0 |
+| B.tif | 2 | 2 | 1 | 1 |
+| C.tif | 2 | 1 | | |
+
+In this example B supplies the only double assignment. A defines both categories. C lacks the RFP+ definition. Exporting A and C alone removes the combination column. A marker visible on multiple slices still contributes once.
+
+### Folder export questions
+
+- Should the folder picker offer an option to include subfolders?
+- How should the exporter handle identical category names with incompatible definitions across files?
+- Should automatic combinations include exact sets only, or inclusive intersections too?
 
 ## Open design questions
 
