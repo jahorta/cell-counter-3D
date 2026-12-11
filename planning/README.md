@@ -13,13 +13,13 @@ Discussion draft. This describes proposed behavior, not features available in th
 
 1. **Manual initialization.** Activate an ImageJ window and press **Initialize** to include that image. Opening a file alone does not enable annotation.
 2. **Bidirectional selection.** Focusing a participating image selects it in the shared panel. Selecting it in the panel brings its ImageJ window to the front.
-3. **Independent category copies.** On initialization, copy the categories from the most recently focused initialized image. The new image starts with no markers. Subsequent category edits affect only the image being edited.
+3. **Independent category copies.** The first initialized image starts with an empty category list. For subsequent images, copy the categories from the most recently focused initialized image. The new image starts with no markers. Subsequent category edits affect only the image being edited.
 4. **Global selection with a local fallback.** Keep the active tool and category when switching images. If the destination lacks that category, use the last category used on that image. This fallback becomes the active category globally.
 5. **Original image.** Annotate without duplicating the image or changing its pixels. Try ImageJ overlays first. Keep direct drawing on the image canvas as a fallback.
 
 ### Switching example
 
-Initialize A with Neuron. Initialize B from A and add Microglia to B alone. Use Neuron on A, switch to B and select Microglia. Returning to A changes the selection to Neuron because A lacks Microglia. Switching back to B keeps Neuron selected.
+Initialize A and add Neuron. Initialize B from A and add Microglia to B alone. Use Neuron on A, switch to B and select Microglia. Returning to A changes the selection to Neuron because A lacks Microglia. Switching back to B keeps Neuron selected.
 
 ### Proposed rendering test
 
@@ -119,11 +119,35 @@ With Nucleus, GFP+ and RFP+ visible in that order, a marker has a 5 px center an
 
 ## Proposed walkthrough
 
-1. Initialize A and place three markers using Nucleus. Switch to Edit and assign Puncta values of 7 and 0 to the first two. Leave the third without Puncta.
+1. Initialize A, load a template containing Nucleus, Puncta and GFP+, and place three markers using Nucleus. Switch to Edit and assign Puncta values of 7 and 0 to the first two. Leave the third without Puncta.
 2. Filter for markers with Puncta. Next visits the first two in creation order. The opposite filter includes only the third.
 3. Clear the filter. Click the first marker, add GFP+ and confirm that selection stays on it. Select Puncta, type 12 and press Enter. Verify that the first marker retains GFP+ and the second becomes selected with its original value of 0.
 4. Shift + drag the second marker. Check that its count, identity and place in the sequence remain unchanged.
 5. Initialize B from A and place a marker at the same coordinates. Verify that B inherited the category definitions and has only its own marker. Return to A and confirm all three markers are intact.
+
+## Category templates and editing
+
+The first image starts empty even when saved templates exist. From the empty panel, users can create categories, load a named template from ImageJ settings, import an INI template or load just the categories from an annotation file.
+
+| Action | Result |
+| --- | --- |
+| Save template | Store a named category configuration in ImageJ settings for later sessions. |
+| Load template | Apply a saved configuration to the current image. |
+| Export / Import template | Exchange category configurations through standalone INI files. |
+| Load categories only | Read definitions from a `.cc3dini` annotation file without importing markers or source image metadata. |
+| Load annotations | Read categories, markers and their assignments for the image. |
+
+Templates preserve names, types, ordinal levels, colors, order and visibility. They contain no markers. Applying a template gives the image an independent copy.
+
+### Applying a configuration to an annotated image
+
+- **Add categories** combines lists by adding incoming definitions alongside existing categories. Keep individual categories and their assignments separate.
+- **Replace categories** substitutes the incoming list. Warn about assignments that could be lost before proceeding.
+- Users can add, rename, recolor, hide, show, reorder, duplicate or delete categories, edit ordinal levels and change types even when markers have assignments. The plugin does not offer operations to merge or split individual categories.
+
+### Proposed checks
+
+Save a named template, restart ImageJ and initialize an image. Verify the category list starts empty and the saved template is available. Load it and change a color. Check that the saved template remains unchanged. Export and reimport the configuration and verify that all definitions survive without transferring any markers.
 
 ## Saving and loading decisions
 
@@ -134,9 +158,9 @@ With Nucleus, GFP+ and RFP+ visible in that order, a marker has a 5 px center an
 - Preserve the image filename and dimensions (X, Y, Z, C, T), plugin and format versions, category definitions including ordinal levels, colors, order and visibility, marker IDs, coordinates, creation order and assignments.
 - Omit image pixels, spatial calibration, timestamps, selection, navigation filters and additional metadata. Legacy file import is outside the initial scope.
 
-### Proposed native format
+### Native annotation format
 
-Use UTF-8 INI sections in a single file such as `sample.cc3d.ini`. Keep definitions separate from compact marker rows. This is a proposal for discussion. Version numbers and coordinates below are illustrative.
+Use INI with the extension `.cc3dini`, for example `sample.cc3dini`. The following UTF-8 layout with compact marker rows is proposed. Version numbers and coordinates below are illustrative.
 
 ```ini
 [file]
@@ -201,13 +225,14 @@ Use stable, unique category IDs with a restricted alphabet and reserve section n
 
 ### 1. Multi-image workspace
 
-- What categories should the first initialized image receive?
 - What if there is no valid previous category?
 - Should the first click on an inactive image also place a marker?
 
 ### 2. Reusable category configurations
 
-- Should category definitions, colors and order be reusable across sessions without loading any markers?
+- If an incoming category has the same name as an existing one, should users rename or skip it?
+- How should users handle existing values when changing a category type?
+- Should duplicating a category also copy its assignments?
 
 ### 3. Editing and counting controls
 
