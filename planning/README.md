@@ -76,6 +76,19 @@ Keep pending edits tied to their original image and marker even when focus chang
 
 ## Marker visualization
 
+### Global display settings
+
+Use one set of rendering settings across images for the first version. Dimensions stay fixed in screen pixels as zoom changes.
+
+| Setting | Default |
+| --- | --- |
+| Center diameter | 5 px |
+| Ring thickness | 1 px |
+| Transparent gap between circles | 2 px |
+| Thick-slice radius | 2 slices above and below |
+
+Highlight the selected marker with four corner brackets outside the circles. Let users change the bracket color globally for contrast on fluorescence, DIC and color brightfield images.
+
 ### Thick slices
 
 A marker has one stored Z position. To help prevent recounting objects that span several slices, show it with a filled center on its own slice and within a configurable number of slices above and below it. Include both boundaries. Showing the same marker on multiple slices never increases the count.
@@ -85,13 +98,18 @@ A marker has one stored Z position. To help prevent recounting objects that span
 | Within the thick slice, including the placement slice | Filled center | Filled center |
 | Outside the thick slice | Hidden | Hollow center |
 
-For example, with a radius of 2 and a marker on slice 10, slices 8 through 12 show a filled center. On slices 7 and 13 the marker is hidden unless **Show on all slices** is checked. The radius here is illustrative.
+For example, with a radius of 2 and a marker on slice 10, slices 8 through 12 show a filled center. On slices 7 and 13 the marker is hidden unless **Show on all slices** is checked. This is the default radius.
 
 ### Category rings
 
-- Start with a circular center and one concentric ring per additional category. Use a category's color when assigned and black when unassigned. An integer value of zero is assigned.
-- Draw outlines 1 screen pixel thick with 2 transparent pixels between adjacent circles. Keep marker dimensions constant on screen as the image zoom changes.
+- Users can reorder categories in the panel. Read the visible categories in panel order from the center out. The first occupies the center and each additional category contributes one ring. Keep these positions consistent across markers, including when a marker lacks an assignment.
+- Use a small button on each category row. An open eye means visible and a crossed-out eye means hidden. Hiding a category closes the gap between the remaining rings. Restoring it returns it to its place in the order. Visibility and reordering leave stored assignments and counts unchanged.
+- Draw unassigned categories in black. Use the category color for every assigned value, including integer zero. A future option could use gradients for integer and ordinal values.
 - Changing Z affects the center fill. Keep the category rings consistent across visible slices. Other rendering strategies can be considered later.
+
+### Display check
+
+With Nucleus, GFP+ and RFP+ visible in that order, a marker has a 5 px center and two rings, 17 px across. Hide GFP+ and RFP+ moves inward, giving an 11 px marker. Restore GFP+ and move it to the top of the list. GFP+ now occupies the center on every marker. Verify that the tooltip still shows the original assignments.
 
 ### Inspection and visibility
 
@@ -114,13 +132,12 @@ For example, with a radius of 2 and a marker on slice 10, slices 8 through 12 sh
 - What categories should the first initialized image receive?
 - What if there is no valid previous category?
 - Should the first click on an inactive image also place a marker?
-- Should users save annotations per image, save a workspace or have both options? How should closing an image with unsaved edits work?
+### 2. Saving and reopening annotations
 
-### 2. Visualization
-
-- Which category occupies the center? Should all markers follow the same category order from the center outward?
-- What default thick-slice radius and center diameter should the plugin use?
-- How should the selected marker stand out, especially when a black circle falls on a dark background?
+- Should users save each image independently, save a whole workspace or have both options?
+- Should the plugin look for annotations beside an image when the user initializes it?
+- How should unsaved work be handled on close or after an interruption?
+- Should category definitions, colors and order be reusable across sessions without loading any markers?
 
 ### 3. Editing and counting controls
 
