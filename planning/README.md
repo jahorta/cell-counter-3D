@@ -46,6 +46,35 @@ Users can introduce a category at any time. Existing markers remain unchanged un
 
 Support direct integer entry, keyboard increments and decrements, and scroll-wheel counting.
 
+## Control panel
+
+Use one narrow, resizable floating window. Preserve space for the image by stacking the controls vertically.
+
+1. Menus for files, categories, export and preferences.
+2. **Initialize** and **Save** above the image selector. Initialize acts on ImageJ's active image even when the selector is empty or shows another image. The user never needs to select a new image in the plugin before initializing it.
+3. Selector for initialized images, then the Add / Remove and Edit mode controls.
+4. Category list with an add button and total marker count. Each row has an eye toggle, color, name, live assignment count and context menu. Click the row to select a category and drag to reorder. Omit category type icons initially.
+5. Individually collapsible navigation, filtering and display sections, then a short status line.
+
+Support configurable always-on-top and compact counting modes. Remember window size, position and collapsed sections across sessions. Let users remap all shortcuts and save their bindings in ImageJ preferences.
+
+### Numerical placement
+
+Click the image once to anchor the marker. Show typed digits temporarily beside it. Enter or a second click confirms the value at the original location. The confirming click must not create another marker. Keep the input tied to its original image.
+
+### Proposed Edit workflow
+
+Keep the same category rows in both modes. Selecting a category chooses what to edit. Selecting a marker chooses which object receives the edit. Neither selection alone changes data. Keep the active category selected across markers.
+
+Show the selected marker's assignment beside the category name and keep image-wide counts right-aligned. A read-only check mark indicates plain membership, a number or level shows an assigned value, and a dash means unassigned. Use a row highlight for the active category. Avoid a separate enable checkbox.
+
+- **Plain:** Space toggles the active tag and stays on the marker. Right moves on without changing assignments.
+- **Integer:** Type directly to assign or replace a value. Enter saves and advances in Edit mode. Zero is a valid assignment.
+- **Ordinal:** Choose a level directly from a compact list for the active row.
+- **Clear:** A dedicated command removes only the active assignment. The marker and other assignments survive.
+
+Test a full review pass with the pointer over the image. Verify that the user can classify consecutive markers without returning to the panel, that typing in text fields leaves markers alone and that changing focus never applies a value to another image.
+
 ## Interaction modes
 
 | Mode | Actions |
