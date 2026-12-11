@@ -2,9 +2,10 @@
 
 Discussion draft. This describes proposed behavior, not features available in the current build.
 
-## Goals
+## Confirmed direction
 
 - Use one control panel to annotate several open ImageJ images or Z-stacks without ending the session when switching files.
+- Treat each image as independent. Users assemble corresponding images in ImageJ before annotation. The plugin does not register or link separate images, synchronize their views or propagate markers between them. Editing or deleting a marker in one image leaves every other image unchanged.
 - Keep multidimensional markers. Allow plain marks, categorical labels and numerical observations on the same object.
 - Mark a nucleus once and display its puncta count beside it. Recording seven puncta should require only one marker.
 
@@ -30,7 +31,7 @@ In plain mode, click once to place a marker. In count mode, click a nucleus, typ
 
 Draw the selected field's value beside the marker on its Z slice. Draw labels as overlays so the source pixels stay unchanged.
 
-## First walkthrough
+## Proposed walkthrough
 
 1. Open stacks A and B in ImageJ with one control panel. In A, mark a nucleus on slice 3, classify it as GFP positive and enter 7 puncta.
 2. Switch to B. At the same coordinates and slice, mark a nucleus with 0 puncta. Add a second plain marker and leave its count blank.
@@ -43,9 +44,23 @@ Draw the selected field's value beside the marker on its Z slice. Draw labels as
 
 Zero means the observer counted and found none. A blank means unscored. Exclude blanks from the denominator when calculating mean puncta per scored nucleus.
 
-## Questions for discussion
+## Open design questions
 
-1. Are images independent samples, aligned views of the same specimen that should share markers, or both?
-2. Is it faster to type a known count, increment it while inspecting a nucleus, or use both methods?
-3. Should all images share one set of field definitions, or should each image be configurable?
-4. Should users save a whole session, annotations alongside each image, or both? What should happen when an image with unsaved edits closes?
+### 1. Multi-image workspace
+
+- Which ImageJ windows participate? Should the user opt in each image, choose a batch or include every open image automatically?
+- When switching from A to B, should the panel follow focus or require explicit selection? Should the first click on B also place a marker?
+- Should the active tool and category carry over or be remembered separately per image?
+- Should users save annotations per image, save a workspace or have both options? How should closing an image with unsaved edits work?
+
+### 2. Multidimensional markers
+
+- Should a user define one set of fields for a study, different sets for different objects such as nuclei and vessels, or custom fields per marker?
+- Can independent images reuse a field template? What happens to existing annotations when a field changes?
+- Which values should appear on the image when a marker has several fields?
+
+### 3. Counting tools
+
+- When scoring puncta, does the observer know the count before placing the marker, tally while examining the nucleus, or use both workflows?
+- Should a tool apply several preset values in one click? Which values should prompt for input each time?
+- How should a user correct a count or undo a misplaced marker while staying focused on the image?
