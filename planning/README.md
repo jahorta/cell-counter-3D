@@ -113,7 +113,7 @@ Use Left and Right for Previous and Next, Space to toggle a plain tag, and + and
 
 ### Implementation proposals
 
-Replace the ten fixed slots in [CellCounter3DMarker](../src/main/java/cc3d/CellCounter3DMarker.java) with assignments keyed by stable category IDs. Keep marker identity and X/Y/Z coordinates separate from assignments so that reclassification preserves location and category renaming preserves observations.
+[MarkerStore](../src/main/java/cc3d/model/MarkerStore.java) tracks assignments by stable category ID. Keep marker identity and X/Y/Z coordinates separate from assignments so that reclassification preserves location and category renaming preserves observations.
 
 Keep pending edits tied to their original image and marker even when focus changes or two images share a title.
 
