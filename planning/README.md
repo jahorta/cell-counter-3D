@@ -198,7 +198,7 @@ Save a named template, restart ImageJ and initialize an image. Verify the catego
 - Load only on request through **Load annotations** or by dropping an annotation file onto the plugin. Initialization does not search for or open annotation files.
 - Write periodic recovery copies separately from the primary file. Only an explicit save updates the primary file. Let users choose whether to restore a recovery copy.
 - When closing an image with unsaved annotations, offer **Save**, **Discard** and **Cancel**. A failed or cancelled save must leave the work available.
-- Preserve the image filename and dimensions (X, Y, Z, C, T), plugin and format versions, category definitions including ordinal levels, colors, order and visibility, marker IDs, coordinates, creation order and assignments.
+- Preserve the image filename and dimensions (X, Y, Z, C, T), plugin and format versions, category definitions including ordinal levels, colors, order and visibility, integer XYZ coordinates, marker creation order and assignments.
 - Omit image pixels, spatial calibration, timestamps, selection, navigation filters and additional metadata. Legacy file import is outside the initial scope.
 
 ### Native annotation format
@@ -254,14 +254,14 @@ level3=High
 3=310,92,5,nucleus
 ```
 
-Each key is a permanent marker ID. Values start with X, Y and Z, followed by assigned categories only. Plain tags stand alone. Integer values and ordinal level IDs follow a colon. Marker 2 has an explicit zero and marker 3 has no Puncta assignment. Use increasing IDs to preserve creation order even if an INI reader reorders keys.
+In this proposal each key is a one-based file row number. Values start with X, Y and Z, followed by assigned categories only. Plain tags stand alone. Integer values and ordinal level IDs follow a colon. Marker 2 has an explicit zero and marker 3 has no Puncta assignment. Read keys in numeric order so that 10 follows 9 even if the INI reader reorders keys.
 
 Use stable, unique category IDs with a restricted alphabet and reserve section names used by the format. Display names can change independently. Marker rows need a small parser because INI treats them as strings. Define escaping and coordinate conventions before implementation.
 
 ### Proposed save and load checks
 
 - Reorder and rename categories, save and reopen. Check that all marker assignments, including zero and absent values, survive unchanged.
-- Validate a dropped file before replacing any annotations. Report invalid rows and duplicate IDs without partially loading a file.
+- Validate a dropped file before replacing any annotations. Report invalid rows and duplicate marker keys without partially loading a file.
 - After a simulated interruption, verify that recovery preserves the last manually saved file.
 
 ## Counting and export
@@ -323,13 +323,25 @@ In this example B supplies the only double assignment. A defines both categories
 
 Build a fresh Java 21 implementation for Fiji. The existing skeleton is historical context. Deliver one JAR for the ImageJ plugins directory, using the ImageJ APIs supplied by Fiji and minimizing additional dependencies. Verify installation on a Fiji instance running Java 21. Prototype directly in Swing and ImageJ.
 
+### Workload and coordinates
+
+Expect hundreds of markers and 5–10 categories per image in typical use. Test larger cases with thousands of markers and 15–20 categories. These are workload estimates, not limits. Use integer X, Y and Z. A marker is visible at the same XYZ location across channels and timepoints. The initial version has no time-specific annotations.
+
+### Marker identity
+
+Keep IDs stable within each image session, including across saves. Deleting a marker leaves a gap. Undo restores its ID. New markers receive fresh IDs.
+
+**Proposed file numbering.** When writing a snapshot, enumerate live markers in creation order with consecutive INI keys starting at 1. Leave in-memory IDs, selection and undo history untouched. Loading the file starts a new session with fresh IDs. Scripts can use a row number within a particular file, but cannot rely on that number to match objects across revisions.
+
+Test by deleting marker 2 from 1, 2, 3 and saving. File rows 1 and 2 represent session markers 1 and 3. Verify marker 3 remains selected if it was selected before saving, then undo the deletion and verify the original sequence 1, 2, 3.
+
 ## Proposed data architecture
 
 ### One independent store per image
 
 Keep the annotation model in plain Java. A Fiji adapter associates each initialized ImagePlus with a session by instance identity. Keep selection, pending input, filters and undo history in that session. The control panel can share the active category and global display preferences.
 
-- Give markers permanent IDs for files and undo. Assign compact internal row numbers in creation order. Map IDs to rows on load. A large ID from a file should never dictate array size.
+- Use the append-only row index plus one as the session ID. Allocate rows in creation order. On load, append rows in numeric file order regardless of gaps in the input keys.
 - Store X, Y and Z by row. Track live rows with a Java BitSet. Append new rows, clear the live bit on deletion and restore the same row on undo. Rebuild compact rows on reload. Monitor memory if sessions accumulate many deleted rows.
 - Use a growable list of primitive row numbers per Z slice. Store each live row in exactly one slice. A reverse position per row allows removal by swapping the last entry into its place. Review order comes from the row numbers, independently of drawing order.
 - Keep category definitions in a registry by stable ID. Store display order separately. Each category has a BitSet for assignment, a running assignment count and, for integer or ordinal categories, a growable int array indexed by row. Ordinal values reference stable level IDs. Resolve labels and order from the definition.
