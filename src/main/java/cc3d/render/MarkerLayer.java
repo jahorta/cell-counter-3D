@@ -1,0 +1,128 @@
+package cc3d.render;
+
+import cc3d.model.Category;
+import cc3d.model.MarkerStore;
+import ij.ImagePlus;
+import ij.gui.ImageCanvas;
+import ij.gui.Overlay;
+import ij.gui.Roi;
+
+import java.awt.*;
+import java.util.Objects;
+
+/** One transient ImageJ overlay ROI for all markers. Mutate on the AWT event thread. */
+public final class MarkerLayer extends Roi {
+    private static final int CENTER_RADIUS = 2;
+    private static final int RING_STEP = 3;
+    private final MarkerStore store;
+    private final int depth;
+    private final boolean createdOverlay;
+    private int radius = 2;
+    private boolean showAll;
+    private boolean hidden;
+    private int selected;
+    private Color highlight = Color.WHITE;
+
+    private MarkerLayer(ImagePlus image, MarkerStore store, boolean createdOverlay) {
+        super(0, 0, image.getWidth(), image.getHeight());
+        this.store = Objects.requireNonNull(store);
+        this.depth = image.getNSlices();
+        this.createdOverlay = createdOverlay;
+        setIsCursor(true); // Suppress ImageJ's automatic ROI number.
+    }
+
+    public static MarkerLayer attach(ImagePlus image, MarkerStore store) {
+        Overlay overlay = image.getOverlay();
+        MarkerLayer layer = new MarkerLayer(image, store, overlay == null);
+        if (overlay == null) {
+            boolean hidden = image.getHideOverlay();
+            image.setOverlay(new Overlay(layer));
+            if (hidden) image.setHideOverlay(true);
+        } else {
+            overlay.add(layer);
+            image.draw();
+        }
+        return layer;
+    }
+
+    public void detach(ImagePlus image) {
+        Overlay overlay = image.getOverlay();
+        if (overlay == null) return;
+        // Roi.equals compares geometry and could remove a user's full-image ROI.
+        for (int i = 0; i < overlay.size(); i++) {
+            if (overlay.get(i) != this) continue;
+            overlay.remove(i);
+            if (createdOverlay && overlay.size() == 0) {
+                boolean wasHidden = image.getHideOverlay();
+                image.setOverlay((Overlay) null);
+                if (wasHidden) image.setHideOverlay(true);
+            }
+            image.draw();
+            return;
+        }
+    }
+
+    public void setVisibility(int radius, boolean showAll, boolean hidden) {
+        if (radius < 0) throw new IllegalArgumentException("Negative slice radius");
+        this.radius = radius;
+        this.showAll = showAll;
+        this.hidden = hidden;
+    }
+
+    public void select(int id, Color color) {
+        selected = id;
+        highlight = Objects.requireNonNull(color);
+    }
+
+    @Override public boolean contains(int x, int y) { return false; }
+    @Override public boolean containsPoint(double x, double y) { return false; }
+
+    @Override
+    public void drawOverlay(Graphics graphics) {
+        // ImageCanvas supplies imp and ic only for the duration of this callback.
+        if (hidden || ic == null || store.visibleCategories().isEmpty()) return;
+        int z = imp.getZ();
+        if (z < 1 || z > depth) return;
+        ImageCanvas canvas = ic;
+        Graphics2D g = (Graphics2D) graphics.create();
+        try {
+            g.setStroke(Roi.onePixelWide);
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
+            int outer = CENTER_RADIUS + RING_STEP * (store.visibleCategories().size() - 1);
+            store.forEachNear(z, showAll ? depth : radius, marker -> {
+                // Integer coordinates identify pixels. Anchor at the pixel center even at high zoom.
+                int x = canvas.screenXD(marker.x() + 0.5);
+                int y = canvas.screenYD(marker.y() + 0.5);
+                int extent = outer + 4;
+                if (!g.hitClip(x - extent, y - extent, 2 * extent + 1, 2 * extent + 1)) return;
+                boolean filled = Math.abs(marker.z() - z) <= radius;
+                drawMarker(g, marker.id(), x, y, filled);
+            });
+        } finally {
+            g.dispose();
+        }
+    }
+
+    private void drawMarker(Graphics2D g, int id, int x, int y, boolean filled) {
+        var categories = store.visibleCategories();
+        int r = CENTER_RADIUS;
+        for (int i = 0; i < categories.size(); i++, r += RING_STEP) {
+            Category category = categories.get(i);
+            g.setColor(store.assigned(id, category.id()) ? category.color() : Color.BLACK);
+            // drawOval includes both endpoints, giving diameters of 5, 11, 17, ...
+            g.drawOval(x - r, y - r, 2 * r, 2 * r);
+            if (i == 0 && filled) g.fillOval(x - r, y - r, 2 * r, 2 * r);
+        }
+        if (id == selected) {
+            g.setColor(highlight);
+            for (int dx = -1; dx <= 1; dx += 2) {
+                for (int dy = -1; dy <= 1; dy += 2) {
+                    int cx = x + dx * r;
+                    int cy = y + dy * r;
+                    g.drawLine(cx, cy, cx - 3 * dx, cy);
+                    g.drawLine(cx, cy, cx, cy - 3 * dy);
+                }
+            }
+        }
+    }
+}
