@@ -361,6 +361,13 @@ Route edits, undo and redo through the same mutation methods. Update slice membe
 
 Verify that saving with a filter active still writes every live marker, including hidden markers, and preserves zero values and unassigned categories after reload. Compare index results with a full scan after randomized add, move, delete, reclassify, undo and redo sequences. Benchmark evenly distributed stacks, dense single planes and show-all mode in Fiji. Measure candidate lookup, painting, click selection, allocation and memory separately. Record median and 95th percentile timings before deciding on further indexes.
 
+## Suggested implementation order
+
+1. Set up Java 21, Maven, Fiji dependencies and plugin registration.
+2. Build and unit-test the marker model, categories, Z indexing and filtering.
+3. Prototype rendering in Fiji to check overlays, concentric rings, zoom behavior and Z-stack performance.
+4. Integrate the Swing control panel with the tested model and renderer.
+
 ## Open design questions
 
 ### 1. Multi-image workspace
