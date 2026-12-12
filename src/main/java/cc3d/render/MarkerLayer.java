@@ -21,6 +21,33 @@ public final class MarkerLayer extends Roi {
     private boolean showAll;
     private boolean hidden;
     private int selected;
+    private int inputX, inputY, inputZ;
+    private String input;
+
+    public void preview(int x, int y, int z, String text) {
+        inputX = x;
+        inputY = y;
+        inputZ = z;
+        input = text;
+    }
+
+    public int hit(ImageCanvas canvas, int x, int y, int z) {
+        if (hidden || store.visibleCategories().isEmpty()) return 0;
+        int tolerance = CENTER_RADIUS + RING_STEP * store.visibleCategories().size();
+        double best = tolerance * tolerance + 1;
+        int id = 0;
+        for (var m : store.inCreationOrder()) {
+            if (!showAll && Math.abs(z - m.z()) > radius) continue;
+            double dx = canvas.screenXD(m.x() + 0.5) - x;
+            double dy = canvas.screenYD(m.y() + 0.5) - y;
+            double distance = dx * dx + dy * dy;
+            if (distance < best) {
+                best = distance;
+                id = m.id();
+            }
+        }
+        return id;
+    }
     private Color highlight = Color.WHITE;
 
     private MarkerLayer(ImagePlus image, MarkerStore store, boolean createdOverlay) {
@@ -98,6 +125,17 @@ public final class MarkerLayer extends Roi {
                 boolean filled = Math.abs(marker.z() - z) <= radius;
                 drawMarker(g, marker.id(), x, y, filled);
             });
+            if (input != null && inputZ == z) {
+                int x = canvas.screenXD(inputX + 0.5), y = canvas.screenYD(inputY + 0.5);
+                int w = g.getFontMetrics().stringWidth(input) + 8;
+                int left = Math.max(0, Math.min(x + 8, canvas.getWidth() - w));
+                int top = Math.max(0, Math.min(y - 10, canvas.getHeight() - 20));
+                g.setColor(Color.BLACK);
+                g.fillRect(left, top, w, 20);
+                g.setColor(Color.WHITE);
+                g.drawString(input, left + 4, top + 15);
+                g.drawOval(x - 3, y - 3, 6, 6);
+            }
         } finally {
             g.dispose();
         }

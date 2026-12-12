@@ -1,0 +1,58 @@
+package cc3d;
+
+import cc3d.model.Category;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.stream.Collectors;
+
+final class AnnotationText {
+    private AnnotationText() {}
+
+    static void save(Path path, Session session) throws IOException {
+        Path temp = Files.createTempFile(path.toAbsolutePath().getParent(), ".cc3d-", ".tmp");
+        try {
+            Files.writeString(temp, snapshot(session));
+            try {
+                Files.move(temp, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (java.nio.file.AtomicMoveNotSupportedException unavailable) {
+                Files.move(temp, path, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } finally {
+            Files.deleteIfExists(temp);
+        }
+    }
+
+    static String snapshot(Session s) {
+        var store = s.store;
+        var out = new StringBuilder("[file]\nformat=1\nplugin=0.0.1-SNAPSHOT\n\n[image]\nname=");
+        int[] d = s.dimensions;
+        out.append(s.title.replace('\n', ' ').replace('\r', ' '))
+                .append("\nx=").append(d[0]).append("\ny=").append(d[1])
+                .append("\nz=").append(d[3]).append("\nc=").append(d[2]).append("\nt=").append(d[4])
+                .append("\n\n[categories]\norder=")
+                .append(store.categories().stream().map(Category::id).collect(Collectors.joining(",")));
+        for (var c : store.categories()) {
+            out.append("\n\n[").append(c.id()).append("]\nname=").append(c.name())
+                    .append("\ntype=").append(c.type().name().toLowerCase(java.util.Locale.ROOT))
+                    .append("\ncolor=").append("%06X".formatted(c.color().getRGB() & 0xffffff))
+                    .append("\nvisible=").append(c.visible());
+            for (var level : c.levels()) {
+                out.append("\nlevel").append(level.id()).append('=').append(level.label());
+            }
+        }
+        out.append("\n\n[markers]\n");
+        int key = 0;
+        for (var m : store.inCreationOrder()) {
+            out.append(++key).append('=').append(m.x()).append(',').append(m.y()).append(',').append(m.z());
+            for (var c : store.categories()) {
+                if (!store.assigned(m.id(), c.id())) continue;
+                out.append(',').append(c.id());
+                store.value(m.id(), c.id()).ifPresent(n -> out.append(':').append(n));
+            }
+            out.append('\n');
+        }
+        return out.toString();
+    }
+}
