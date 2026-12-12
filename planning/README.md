@@ -254,7 +254,7 @@ level3=High
 3=310,92,5,nucleus
 ```
 
-In this proposal each key is a one-based file row number. Values start with X, Y and Z, followed by assigned categories only. Plain tags stand alone. Integer values and ordinal level IDs follow a colon. Marker 2 has an explicit zero and marker 3 has no Puncta assignment. Read keys in numeric order so that 10 follows 9 even if the INI reader reorders keys.
+Marker keys run consecutively from 1 in creation order. Values start with X, Y and Z, followed by assigned categories only. Plain tags stand alone. Integer values and ordinal level IDs follow a colon. Marker 2 has an explicit zero and marker 3 has no Puncta assignment. Read keys in numeric order so that 10 follows 9 even if the INI reader reorders keys.
 
 Use stable, unique category IDs with a restricted alphabet and reserve section names used by the format. Display names can change independently. Marker rows need a small parser because INI treats them as strings. Define escaping and coordinate conventions before implementation.
 
@@ -331,19 +331,19 @@ Expect hundreds of markers and 5–10 categories per image in typical use. Test 
 
 Keep IDs stable within each image session, including across saves. Deleting a marker leaves a gap. Undo restores its ID. New markers receive fresh IDs.
 
-**Proposed file numbering.** When writing a snapshot, enumerate live markers in creation order with consecutive INI keys starting at 1. Leave in-memory IDs, selection and undo history untouched. Loading the file starts a new session with fresh IDs. Scripts can use a row number within a particular file, but cannot rely on that number to match objects across revisions.
+**File numbering.** When writing a snapshot, enumerate live markers in creation order with consecutive INI keys starting at 1. Leave in-memory IDs, selection and undo history untouched. Loading the file starts a new session with fresh IDs. Scripts can use a row number within a particular file, but cannot rely on that number to match objects across revisions.
 
 Test by deleting marker 2 from 1, 2, 3 and saving. File rows 1 and 2 represent session markers 1 and 3. Verify marker 3 remains selected if it was selected before saving, then undo the deletion and verify the original sequence 1, 2, 3.
 
-## Proposed data architecture
+## Hybrid data architecture
 
 ### One independent store per image
 
 Keep the annotation model in plain Java. A Fiji adapter associates each initialized ImagePlus with a session by instance identity. Keep selection, pending input, filters and undo history in that session. The control panel can share the active category and global display preferences.
 
-- Use the append-only row index plus one as the session ID. Allocate rows in creation order. On load, append rows in numeric file order regardless of gaps in the input keys.
-- Store X, Y and Z by row. Track live rows with a Java BitSet. Append new rows, clear the live bit on deletion and restore the same row on undo. Rebuild compact rows on reload. Monitor memory if sessions accumulate many deleted rows.
-- Use a growable list of primitive row numbers per Z slice. Store each live row in exactly one slice. A reverse position per row allows removal by swapping the last entry into its place. Review order comes from the row numbers, independently of drawing order.
+- Store individual `Marker` objects in an append-only `ArrayList<Marker>`. Each object holds a stable session ID and integer X, Y and Z coordinates. Its zero-based row is the session ID minus one. On load, append markers in numeric file order.
+- Track live rows with a `BitSet`. Deleting a marker clears the live bit without shifting other rows. Undo restores the same object at the same row. Save by iterating live rows in creation order, independent of the current view or filter.
+- Maintain one list of marker references per Z slice. Each live marker appears in exactly one slice list. Deleting, restoring or moving a marker between slices updates the index. Review order comes from the main list.
 - Keep category definitions in a registry by stable ID. Store display order separately. Each category has a BitSet for assignment, a running assignment count and, for integer or ordinal categories, a growable int array indexed by row. Ordinal values reference stable level IDs. Resolve labels and order from the definition.
 - Plain tags need only the assignment bit. Read a value only when assigned. Clearing a value clears membership. Zero remains available as data. Cache the ordered list of visible category references when display settings change.
 
@@ -359,7 +359,7 @@ For review, intersect live rows with assignment bits or subtract assignment bits
 
 Route edits, undo and redo through the same mutation methods. Update slice membership, assignments, counters and filter results together. Keep painting read-only. Run file operations off the Swing event thread using consistent snapshots for saves. Process folder exports one file at a time and retain counts for final column selection.
 
-Compare index results with a full scan after randomized add, move, delete, reclassify, undo and redo sequences. Benchmark evenly distributed stacks, dense single planes and show-all mode in Fiji. Measure candidate lookup, painting, click selection, allocation and memory separately. Record median and 95th percentile timings before deciding on further indexes.
+Verify that saving with a filter active still writes every live marker, including hidden markers, and preserves zero values and unassigned categories after reload. Compare index results with a full scan after randomized add, move, delete, reclassify, undo and redo sequences. Benchmark evenly distributed stacks, dense single planes and show-all mode in Fiji. Measure candidate lookup, painting, click selection, allocation and memory separately. Record median and 95th percentile timings before deciding on further indexes.
 
 ## Open design questions
 
