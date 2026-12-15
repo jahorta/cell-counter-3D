@@ -8,6 +8,9 @@ import ij.gui.Overlay;
 import ij.gui.Roi;
 
 import java.awt.*;
+import java.awt.image.BufferedImage;
+import java.awt.image.DataBufferInt;
+import java.util.stream.IntStream;
 import java.util.Objects;
 
 /** One transient ImageJ overlay ROI for all markers. Mutate on the AWT event thread. */
@@ -15,6 +18,7 @@ public final class MarkerLayer extends Roi {
     private static final int CENTER_RADIUS = 2;
     private static final int RING_STEP = 3;
     private MarkerStore store;
+    private transient RingTile tile;
     private final int depth;
     private final boolean createdOverlay;
     private int radius = 2;
@@ -184,8 +188,12 @@ public final class MarkerLayer extends Roi {
             if (nonmatches == Nonmatches.HIDE) return;
             g.setComposite(AlphaComposite.SrcOver.derive(0.25f));
         }
-        drawRings(g, store, id, x, y, filled);
-        g.setComposite(previous);
+        int count = store.visibleCategories().size();
+        if (count <= RingTile.MAX_RINGS) {
+            if (tile == null || tile.rings.length != count) tile = new RingTile(count);
+            tile.draw(g, store, id, x, y, filled);
+        } else drawRings(g, store, id, x, y, filled);
+        if (previous != g.getComposite()) g.setComposite(previous);
         if (id == selected) {
             int r = CENTER_RADIUS + RING_STEP * store.visibleCategories().size();
             g.setColor(highlight);
@@ -204,21 +212,75 @@ public final class MarkerLayer extends Roi {
     public static void paintPlane(Graphics2D g, MarkerStore store, int z, int radius, boolean all) {
         g.setStroke(Roi.onePixelWide);
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
-        store.forEachNear(z, all ? Integer.MAX_VALUE : radius, m ->
-                drawRings(g, store, m.id(), m.x(), m.y(), Math.abs(m.z() - z) <= radius));
+        int count = store.visibleCategories().size();
+        if (count == 0) return;
+        RingTile tile = count <= RingTile.MAX_RINGS ? new RingTile(count) : null;
+        store.forEachNear(z, all ? Integer.MAX_VALUE : radius, m -> {
+            boolean filled = Math.abs(m.z() - z) <= radius;
+            if (tile == null) drawRings(g, store, m.id(), m.x(), m.y(), filled);
+            else tile.draw(g, store, m.id(), m.x(), m.y(), filled);
+        });
+    }
+
+    // Cache only geometry. Each marker supplies fresh colors, including after undo or reordering.
+    // Reuse a single small ARGB tile instead of rasterizing every oval on every repaint.
+    private static final class RingTile {
+        static final int MAX_RINGS = 48;
+        final BufferedImage image;
+        final int center;
+        final int[] pixels;
+        final int[][] rings;
+        final int[] interior;
+
+        RingTile(int count) {
+            center = CENTER_RADIUS + RING_STEP * (count - 1);
+            image = new BufferedImage(2 * center + 1, 2 * center + 1, BufferedImage.TYPE_INT_ARGB);
+            pixels = ((DataBufferInt) image.getRaster().getDataBuffer()).getData();
+            rings = new int[count][];
+            Graphics2D pen = image.createGraphics();
+            try {
+                pen.setStroke(Roi.onePixelWide);
+                pen.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
+                pen.setColor(Color.WHITE);
+                pen.fillOval(center - CENTER_RADIUS, center - CENTER_RADIUS, 2 * CENTER_RADIUS, 2 * CENTER_RADIUS);
+                for (int i = 0; i < count; i++) {
+                    int r = CENTER_RADIUS + RING_STEP * i;
+                    pen.setColor(new Color(i));
+                    pen.drawOval(center - r, center - r, 2 * r, 2 * r);
+                }
+            } finally {
+                pen.dispose();
+            }
+            interior = indices(Color.WHITE.getRGB());
+            for (int i = 0; i < count; i++) rings[i] = indices(new Color(i).getRGB());
+        }
+
+        private int[] indices(int color) {
+            return IntStream.range(0, pixels.length).filter(i -> pixels[i] == color).toArray();
+        }
+
+        void draw(Graphics2D g, MarkerStore store, int id, int x, int y, boolean filled) {
+            var categories = store.visibleCategories();
+            for (int i = 0; i < rings.length; i++) {
+                int rgb = color(store, id, categories.get(i)).getRGB();
+                for (int index : rings[i]) pixels[index] = rgb;
+                if (i == 0) for (int index : interior) pixels[index] = filled ? rgb : 0;
+            }
+            g.drawImage(image, x - center, y - center, null);
+        }
+    }
+
+    private static Color color(MarkerStore store, int id, Category c) {
+        if (!store.assigned(id, c.id())) return Color.BLACK;
+        return c.gradient() != null || c.type() == Category.Type.CATEGORICAL
+                ? c.colorFor(store.value(id, c.id()).orElseThrow()) : c.color();
     }
 
     private static void drawRings(Graphics2D g, MarkerStore store, int id, int x, int y, boolean filled) {
         var categories = store.visibleCategories();
         int r = CENTER_RADIUS;
         for (int i = 0; i < categories.size(); i++, r += RING_STEP) {
-            Category category = categories.get(i);
-            Color ink = Color.BLACK;
-            if (store.assigned(id, category.id())) {
-                ink = category.gradient() != null || category.type() == Category.Type.CATEGORICAL
-                        ? category.colorFor(store.value(id, category.id()).orElseThrow()) : category.color();
-            }
-            g.setColor(ink);
+            g.setColor(color(store, id, categories.get(i)));
             // drawOval includes both endpoints, giving diameters of 5, 11, 17, ...
             g.drawOval(x - r, y - r, 2 * r, 2 * r);
             if (i == 0 && filled) g.fillOval(x - r, y - r, 2 * r, 2 * r);

@@ -51,6 +51,44 @@ class MarkerLayerTest {
         }
     }
 
+    @Test void cachedRingsMatchUnclippedOvalsAndExportAtImageEdges() {
+        MarkerLayer layer = attach();
+        for (int i = 0; i < 17; i++) {
+            String key = "tag" + i;
+            store.addCategory(new Category(key, key, Category.Type.PLAIN, Color.MAGENTA));
+            if (i % 2 == 0) store.assign(1, key);
+        }
+        store.move(1,50,50,5);
+        layer.setVisibility(0,true,false);
+        for (int z : new int[]{5,6,5}) {
+            image.setPosition(1,z,1);
+            BufferedImage actual = paint();
+            var direct = new BufferedImage(200,200,BufferedImage.TYPE_INT_ARGB);
+            var g = direct.createGraphics();
+            // Rasterize full circles before clipping. AWT approximates partially clipped arcs differently.
+            g.translate(30,30);
+            g.setStroke(Roi.onePixelWide);
+            int radius = 2;
+            for (var c : store.visibleCategories()) {
+                g.setColor(store.assigned(1,c.id()) ? c.color() : Color.BLACK);
+                g.drawOval(50-radius,50-radius,2*radius,2*radius);
+                if (radius == 2 && z == 5) g.fillOval(48,48,4,4);
+                radius += 3;
+            }
+            g.dispose();
+            var export = new BufferedImage(100,100,BufferedImage.TYPE_INT_ARGB);
+            g = export.createGraphics();
+            MarkerLayer.paintPlane(g,store,z,0,true);
+            g.dispose();
+            for (int y = 0; y < 100; y++) for (int x = 0; x < 100; x++) {
+                assertEquals(direct.getRGB(x+30,y+30),actual.getRGB(x,y));
+                assertEquals(actual.getRGB(x,y),export.getRGB(x,y));
+            }
+            store.clear(1,"tag0");
+            store.assign(1,"g");
+        }
+    }
+
     @Test void dimmedMarkersRemainInspectableWhileHiddenOnesCannotBeHit() {
         var layer = attach();
         layer.review(MarkerLayer.Nonmatches.DIM, id -> false);

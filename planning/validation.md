@@ -14,6 +14,16 @@ Run `ij.gui.CounterBenchmark` from the test sources with the packaged plugin and
 
 Indexed Next measured 0.105 µs median and 0.383 µs p95, with 24 bytes allocated per lookup. The forced-GC heap difference is noisy and includes JVM effects. Use the allocation counters for per-call comparisons. Ring painting dominates the dense workload.
 
+### After reusing the ring geometry
+
+| Workload | Candidate traversal median / p95 (µs) | Hit test median / p95 (µs) | Paint median / p95 (ms) | Allocated per paint (bytes) |
+| --- | ---: | ---: | ---: | ---: |
+| Distributed | 3.41 / 6.64 | 23.89 / 32.82 | 6.22 / 10.53 | 534 |
+| Show all | 10.19 / 18.36 | 32.41 / 35.81 | 66.79 / 87.97 | 472 |
+| Dense | 27.35 / 28.49 | 32.77 / 39.49 | 70.78 / 84.80 | 472 |
+
+The same probe reported a retained heap difference of approximately 390 kB for the marker data in both runs. The renderer reuses one small transparent image for up to 48 visible rings and falls back to individual ovals above that. Both the live view and TIFF export render full rings before clipping at the edges for the cached case. Dense scenes still redraw more slowly than distributed stacks.
+
 ## Legacy import
 
 The four original XML files contained 22, 18, 19 and 19 markers. Matching TIFFs had two channels and 28, 26, 24 and 22 Z planes respectively. All dimensions validated and all 78 imported X, Y and logical Z coordinates agreed with their XML records. A visual check of four locations per image used rendered rings and unobscured center crosshairs. Some recorded points fall between bright regions. This checks coordinate transfer only. The microscopy files and preview images are excluded from the repository.
