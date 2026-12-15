@@ -58,7 +58,8 @@ final class CountCsv {
             var c = names.get(name);
             if (c == null) return false;
             if (type == null) return true;
-            return c.type() == type && (type == Type.INTEGER || c.levels().stream().anyMatch(l -> l.label().equals(value)));
+            return c.type() == type && (type == Type.INTEGER || type == Type.PLAIN
+                    || c.levels().stream().anyMatch(l -> l.label().equals(value)));
         }
         String display() { return value == null ? name : name + "=" + value; }
     }
@@ -128,7 +129,8 @@ final class CountCsv {
                 var tags = new ArrayList<Tag>();
                 for (Part part : group.parts()) {
                     Category c = ids.get(part.id());
-                    tags.add(part.value() == null ? new Tag(c.name(), null, null)
+                    Type type = options.splitNames.contains(c.name()) ? c.type() : null;
+                    tags.add(part.value() == null ? new Tag(c.name(), type, null)
                             : new Tag(c.name(), c.type(), CategoryList.describe(c, part.value())));
                 }
                 tags.sort(Comparator.comparing(Tag::name));

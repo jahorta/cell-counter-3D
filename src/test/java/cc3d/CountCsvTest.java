@@ -50,4 +50,37 @@ class CountCsvTest {
         String csv = CountCsv.render(List.of(source("I,\"a","A","a","A ","A,2","Total")), auto);
         assertEquals("Image,Total,A,a,A ,\"A,2\",Total (2)\r\n\"I,\"\"a\",1,1,0,0,0,0\r\n", csv);
     }
+
+    @Test void conflictingFormatsWarnAndDoNotInventZerosForSplitValues() throws Exception {
+        var numeric = source("both","A","B");
+        var plain = new MarkerStore(8,8,2);
+        plain.addCategory(new Category("a","A",Type.PLAIN,Color.BLUE));
+        plain.addCategory(new Category("b","B",Type.PLAIN,Color.RED));
+        plain.add(1,1,1);
+        plain.assign(1,"a");
+        plain.assign(1,"b");
+        var other = CountCsv.Source.inspect("plain","plain",plain,()->plain);
+        var sources = List.of(numeric,other);
+        assertEquals(List.of("both - B is INTEGER","plain - B is PLAIN"),CountCsv.warnings(sources));
+        assertEquals("Image,Total,A,B,A & B=0,A & B\r\nboth,1,1,1,1,\r\nplain,1,1,1,,1\r\n",
+                CountCsv.render(sources,new CountCsv.Options(true,Set.of("B"),List.of(),List.of())));
+    }
+
+    @Test void ordinalThresholdUsesLabelsAcrossFilesWithDifferentLocalIds() throws Exception {
+        var a = new Category("a","A",Type.PLAIN,Color.BLUE);
+        var levels = new Category("o","Stage",Type.ORDINAL,Color.RED,true,
+                List.of(new Category.Level(3,"Early"),new Category.Level(9,"Late")));
+        var store = new MarkerStore(8,8,2);
+        store.addCategory(a);
+        store.addCategory(new Category("s","Stage",Type.ORDINAL,Color.RED,true,
+                List.of(new Category.Level(7,"Early"),new Category.Level(2,"Late"))));
+        store.add(1,1,1);
+        store.assign(1,"a");
+        store.setValue(1,"s",2);
+        var image = CountCsv.Source.inspect("image","image",store,()->store);
+        var rule = new Rule("Review", Map.of("o",new Condition(Op.GT,3,null)));
+        var options = new CountCsv.Options(false,Set.of("Stage"),List.of(a,levels),List.of(rule));
+        assertEquals("Image,Total,A,Stage,Review / A & Stage=Late\r\nimage,1,1,1,1\r\n",
+                CountCsv.render(List.of(image),options));
+    }
 }
