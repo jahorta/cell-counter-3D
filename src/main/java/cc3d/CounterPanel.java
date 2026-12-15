@@ -32,6 +32,7 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
     private final MarkerTooltip tooltip = new MarkerTooltip();
     private final JComboBox<Session> images = new JComboBox<>();
     private final JToggleButton edit = new JToggleButton("Edit");
+    private final JToggleButton add = new JToggleButton("Add / Remove", true);
     private final JButton save = button("Save", () -> save(current));
     private final JButton undo = button("Undo", () -> history(true));
     private final JButton redo = button("Redo", () -> history(false));
@@ -97,6 +98,8 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
     private Pending pending;
     private String digits = "";
     private record Pending(int x, int y, int z, boolean placement) {}
+    private record Draft(Pending anchor, String digits, String category, int selected) {}
+    private final Map<Session, Draft> suspended = new IdentityHashMap<>();
 
     // ImageJ normally receives wheel events by propagation to the image window.
     // Forward everything except Alt-wheel on an active numeric target.
@@ -135,6 +138,7 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
                     attachInput(s);
                     continue;
                 }
+                suspended.remove(s);
                 if (!s.dirty) detach(s);
                 else recovery.capture(s);
             }
@@ -182,7 +186,6 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
                 s.image.getWindow().toFront();
             }
         });
-        var add = new JToggleButton("Add / Remove", true);
         var modes = new ButtonGroup();
         modes.add(add);
         modes.add(edit);
@@ -304,9 +307,12 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
         if (closing || !categories.finishRename(true)) return false;
         closing = true;
         try {
-            if (pending != null && targets.contains(current)) {
-                JOptionPane.showMessageDialog(this, "Confirm or cancel the pending value before closing.");
-                return false;
+            for (Session s : targets) {
+                if ((s == current && pending != null) || suspended.containsKey(s)) {
+                    activate(s);
+                    JOptionPane.showMessageDialog(this, "Confirm or cancel the pending value on " + s + " before closing.");
+                    return false;
+                }
             }
             for (Session s : targets) {
                 if (!s.dirty) continue;
@@ -593,7 +599,8 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
         CanvasInput old = inputs.get(s);
         if (old != null && old.canvas == s.image.getCanvas() && old.window == s.image.getWindow()) return;
         detachInput(s);
-        var input = new CanvasInput(s, edit::isSelected, e -> press(s, e), this::refresh, e -> tooltip.show(s, e));
+        var input = new CanvasInput(s, () -> edit.isSelected() && !suspended.containsKey(s)
+                && (s != current || pending == null), e -> press(s, e), this::refresh, e -> tooltip.show(s, e));
         inputs.put(s, input);
         input.window.addWindowListener(windows);
         input.canvas.addMouseWheelListener(wheel);
@@ -612,18 +619,33 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
         s.layer.detach(s.image);
         s.restoreImageTitle();
         sessions.remove(s);
+        suspended.remove(s);
         if (current == s) {
             cancelInput();
             current = sessions.isEmpty() ? null : sessions.getFirst();
+            restoreDraft();
         }
     }
 
     private void activate(Session s) {
         if (s == current) return;
+        if (pending != null) suspended.put(current, new Draft(pending, digits, current.category, current.selected));
         cancelInput();
         s.activate(current == null ? null : current.category);
         current = s;
+        restoreDraft();
         refresh();
+    }
+
+    private void restoreDraft() {
+        Draft draft = suspended.remove(current);
+        if (draft == null) return;
+        current.category = draft.category();
+        current.selected = draft.selected();
+        pending = draft.anchor();
+        digits = draft.digits();
+        (pending.placement() ? add : edit).setSelected(true);
+        updateSections();
     }
 
     private void changeMode() {
@@ -675,7 +697,7 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
             images.setSelectedItem(current);
             categories.update(current, edit.isSelected());
             combinations.setEnabled(current != null);
-            exportCounts.setEnabled(current != null && pending == null);
+            exportCounts.setEnabled(current != null);
             exportImage.setEnabled(current != null && current.image.getWindow() != null);
             if (countsDialog != null) countsDialog.updateSession(countsDialog.isVisible() ? current : null);
             save.setEnabled(current != null);
@@ -726,8 +748,7 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
             condition.setSelectedIndex(option);
             Category c = current.active();
             if (c != null && c.type() == Category.Type.ORDINAL) {
-                reference.setText(c.levels().stream().map(l -> l.id() + " " + l.label())
-                        .collect(Collectors.joining("   ")));
+                ordinalReference(c);
                 reference.setVisible(true);
             }
             var matches = current.matches();
@@ -736,6 +757,7 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
             status.setText(current.image.getWindow() == null ? "Image closed \u2022 save annotations" :
                     c == null ? "Create your first category" : edit.isSelected() ?
                     "Click a marker to edit \u2022 Enter advances" : "Click to add \u2022 Alt-click to remove");
+            if (pending != null) preview();
             draw();
         } finally {
             refreshing = false;
@@ -928,7 +950,9 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
     }
 
     private void press(Session s, MouseEvent event) {
+        boolean resuming = suspended.containsKey(s);
         activate(s);
+        if (resuming) return;
         ImagePlus image = s.image;
         ImageCanvas canvas = image.getCanvas();
         if (pending != null && pending.placement()) {
@@ -996,7 +1020,15 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
         pending = new Pending(m.x(), m.y(), m.z(), false);
     }
 
+    private void ordinalReference(Category c) {
+        reference.setText(c.levels().stream().map(level -> {
+            String label = level.id() + " " + level.label();
+            return pending != null && Integer.toString(level.id()).equals(digits) ? "[" + label + "]" : label;
+        }).collect(Collectors.joining("   ")));
+    }
+
     private void preview() {
+        if (current.active().type() == Category.Type.ORDINAL) ordinalReference(current.active());
         current.layer.preview(pending.x(), pending.y(), pending.z(), digits.isEmpty() ? "?" : digits);
         status.setText(current.active().name() + "  " + digits + "   Enter to confirm \u2022 Esc to cancel");
         current.image.draw();

@@ -131,7 +131,9 @@ For **Categorical**, the picker shows each choice’s number, color, label and c
 
 Hold **Shift** in Edit to see a pointing hand over a movable marker. The cursor changes to a four-way arrow during the drag. The marker and its brackets follow your pointer from where you grabbed it. A completed move takes one undo step. Right-clicking during a drag immediately cancels the move and skips the tooltip.
 
-Use the number row or numeric keypad for integer and ordinal values. While a value is pending, Cell Counter 3D intercepts digit shortcuts such as ImageJ’s Gel Analyzer commands. Confirm with Enter or cancel with Escape. In Edit mode, typing a digit on a selected numeric marker starts a new edit.
+Use the number row or numeric keypad for integer and ordinal values. While a value is pending, Cell Counter 3D intercepts digit shortcuts such as ImageJ’s Gel Analyzer commands. The ordinal reference brackets the pending level. Confirm with Enter or cancel with Escape. In Edit mode, typing a digit on a selected numeric marker starts a new edit.
+
+Switching initialized images suspends each unfinished value. Returning restores the digits, original location or marker, category and mode. Changing the category or mode directly cancels the current input. Drafts are excluded from exports and recovery. Confirm or cancel each draft before closing its image.
 
 Click **Navigation**, **Filter** or **Display** to expand or collapse each section independently. The panel resizes to preserve space for the category list. **Compact** hides review filters and marker display settings. Compact and On top are also available from the gear menu. Closing the panel saves its position, size, section states, compact mode, always-on-top setting, Z radius, All slices, bracket color and filter display preference in ImageJ preferences.
 
