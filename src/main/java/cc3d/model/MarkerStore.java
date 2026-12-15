@@ -8,6 +8,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalInt;
+import java.util.TreeMap;
 import java.util.function.Consumer;
 import java.util.function.IntUnaryOperator;
 
@@ -63,7 +64,8 @@ public final class MarkerStore {
     private final int width, height, depth;
     private final List<Marker> markers = new ArrayList<>();
     private final BitSet live = new BitSet();
-    private final List<List<Marker>> slices = new ArrayList<>();
+    // Saved files can describe very deep stacks. Allocate only occupied planes.
+    private final TreeMap<Integer, List<Marker>> slices = new TreeMap<>();
     private final Map<String, Column> columns = new HashMap<>();
     private final List<Category> order = new ArrayList<>();
     private List<Category> visible = List.of();
@@ -83,7 +85,6 @@ public final class MarkerStore {
         this.width = width;
         this.height = height;
         this.depth = depth;
-        for (int i = 0; i < depth; i++) slices.add(new ArrayList<>());
     }
 
     public int size() { return size; }
@@ -98,7 +99,7 @@ public final class MarkerStore {
         checkPosition(x, y, z);
         Marker marker = new Marker(markers.size() + 1, x, y, z);
         markers.add(marker);
-        slices.get(z - 1).add(marker);
+        slices.computeIfAbsent(z, ignored -> new ArrayList<>()).add(marker);
         live.set(marker.id - 1);
         size++;
         refreshMatch(marker.id - 1);
@@ -116,18 +117,24 @@ public final class MarkerStore {
         checkPosition(x, y, z);
         Marker marker = marker(id);
         if (marker.z != z) {
-            slices.get(marker.z - 1).remove(marker);
-            slices.get(z - 1).add(marker);
+            unindex(marker);
+            slices.computeIfAbsent(z, ignored -> new ArrayList<>()).add(marker);
             marker.z = z;
         }
         marker.x = x;
         marker.y = y;
     }
 
+    private void unindex(Marker marker) {
+        var plane = slices.get(marker.z);
+        plane.remove(marker);
+        if (plane.isEmpty()) slices.remove(marker.z);
+    }
+
     // Retain the row and its values so undo can restore the original object.
     public void remove(int id) {
         Marker marker = marker(id);
-        slices.get(marker.z - 1).remove(marker);
+        unindex(marker);
         live.clear(id - 1);
         size--;
         refreshMatch(id - 1);
@@ -139,7 +146,7 @@ public final class MarkerStore {
             throw new IllegalArgumentException("No deleted marker " + id);
         }
         Marker marker = markers.get(id - 1);
-        slices.get(marker.z - 1).add(marker);
+        slices.computeIfAbsent(marker.z, ignored -> new ArrayList<>()).add(marker);
         live.set(id - 1);
         size++;
         refreshMatch(id - 1);
@@ -150,9 +157,7 @@ public final class MarkerStore {
     public void forEachNear(int z, int radius, Consumer<Marker> draw) {
         if (z < 1 || z > depth || radius < 0) throw new IllegalArgumentException("Invalid slice range");
         int last = z + Math.min(depth - z, radius);
-        for (int slice = Math.max(1, z - radius); slice <= last; slice++) {
-            slices.get(slice - 1).forEach(draw);
-        }
+        for (var plane : slices.subMap(Math.max(1, z - radius), true, last, true).values()) plane.forEach(draw);
     }
 
     /** Live markers in creation order. Position + 1 gives the contiguous file key. */

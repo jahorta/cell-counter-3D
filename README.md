@@ -48,6 +48,8 @@ Choose **Export → Image counts (CSV)** for the active image, a combined table 
 
 If any selected marker has multiple assignments, choose automatic exact combinations, optional value splits and named rules from the active image or a template. Named columns include the rule name and exact matching group. Only observed groups appear. Each category has an individual column even when unused. A zero means the definition exists but nothing matched. A blank means a required definition or value was unavailable. Ordinal comparisons require the same ordered labels across images.
 
+**Export → Count folder (CSV)** works without open images. Choose a directory and optionally include subfolders. The preview lists saved `.cc3dini` files, reports malformed files and updates category warnings as you change the selection. The CSV includes relative file paths alongside image titles. Only saved annotations are read. If a selected file changes after preview, scan again.
+
 ## Resume counting
 
 Initialize the matching image, then choose **File → Load annotations** or drop one `.cc3dini` file onto the panel. The reader validates all five image dimensions, category definitions, marker rows and assignments before asking to replace this image’s annotations and undo history. Check the image name and ID in the prompt. Loading a different image’s file with matching dimensions requires care. Use **Save annotations as** to keep the loaded file unchanged.

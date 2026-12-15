@@ -360,6 +360,9 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
         counts.add(combinations);
         var export = bar.add(new JMenu("Export"));
         export.add(exportCounts);
+        export.add(item("Count folder (CSV)...", () -> {
+            if (CountFolder.open(this, countExport, current)) status.setText("Exported folder counts");
+        }));
 
         // FlatLaf reserves an icon column even in text-only menus. Settings uses it for checkmarks.
         for (JMenu menu : List.of(file, category, templateMenu, counts, export)) {

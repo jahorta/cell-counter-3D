@@ -157,13 +157,20 @@ final class NativeFile {
         var image = file.section("image");
         String title = required(image, "name");
         String[] axes = {"x", "y", "c", "z", "t"};
+        int[] actual = new int[5];
         for (int i = 0; i < axes.length; i++) {
             int value = Integer.parseInt(required(image, axes[i]));
-            if (value != dimensions[i]) throw new IllegalArgumentException(
+            if (value <= 0) throw new IllegalArgumentException("Invalid image dimension " + axes[i]);
+            actual[i] = value;
+            if (dimensions != null && value != dimensions[i]) throw new IllegalArgumentException(
                     "Image dimension " + axes[i] + " differs (file " + value + ", image " + dimensions[i] + ").");
         }
         checkEmpty(image);
-        var store = new MarkerStore(dimensions[0], dimensions[1], dimensions[3]);
+        if ((long) actual[0] * actual[1] > Integer.MAX_VALUE ||
+                (long) actual[2] * actual[3] > Integer.MAX_VALUE / actual[4]) {
+            throw new IllegalArgumentException("Image dimensions exceed ImageJ limits");
+        }
+        var store = new MarkerStore(actual[0], actual[1], actual[3]);
         var categories = new HashMap<String, Category>();
         for (Category c : file.definitions()) {
             store.addCategory(c);
