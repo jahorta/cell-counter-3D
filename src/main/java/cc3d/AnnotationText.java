@@ -38,8 +38,21 @@ final class AnnotationText {
                     .append("\ntype=").append(c.type().name().toLowerCase(java.util.Locale.ROOT))
                     .append("\ncolor=").append("%06X".formatted(c.color().getRGB() & 0xffffff))
                     .append("\nvisible=").append(c.visible());
+            if (c.gradient() != null) {
+                var gradient = c.gradient();
+                out.append("\ngradientLow=").append("%06X".formatted(gradient.low().getRGB() & 0xffffff))
+                        .append("\ngradientHigh=").append("%06X".formatted(gradient.high().getRGB() & 0xffffff));
+                if (c.type() == Category.Type.INTEGER) {
+                    out.append("\ngradientMin=").append(gradient.minimum())
+                            .append("\ngradientMax=").append(gradient.maximum());
+                }
+            }
             for (var level : c.levels()) {
                 out.append("\nlevel").append(level.id()).append('=').append(level.label());
+                if (c.type() == Category.Type.CATEGORICAL) {
+                    out.append("\ncolor").append(level.id()).append('=')
+                            .append("%06X".formatted(level.color().getRGB() & 0xffffff));
+                }
             }
         }
         out.append("\n\n[markers]\n");

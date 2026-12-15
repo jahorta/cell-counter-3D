@@ -14,13 +14,14 @@ import java.util.Objects;
 public final class MarkerLayer extends Roi {
     private static final int CENTER_RADIUS = 2;
     private static final int RING_STEP = 3;
-    private final MarkerStore store;
+    private MarkerStore store;
     private final int depth;
     private final boolean createdOverlay;
     private int radius = 2;
     private boolean showAll;
     private boolean hidden;
     private int selected;
+    private int moving, moveDX, moveDY;
     private int inputX, inputY, inputZ;
     private String input;
 
@@ -31,22 +32,33 @@ public final class MarkerLayer extends Roi {
         input = text;
     }
 
+    /** Transient screen displacement. The store keeps the original coordinates until release. */
+    public void previewMove(int id, int dx, int dy) {
+        moving = id;
+        moveDX = dx;
+        moveDY = dy;
+    }
+
     public int hit(ImageCanvas canvas, int x, int y, int z) {
-        if (hidden || store.visibleCategories().isEmpty()) return 0;
+        if (hidden || z < 1 || z > depth || store.visibleCategories().isEmpty()) return 0;
         int tolerance = CENTER_RADIUS + RING_STEP * store.visibleCategories().size();
-        double best = tolerance * tolerance + 1;
-        int id = 0;
-        for (var m : store.inCreationOrder()) {
-            if (!showAll && Math.abs(z - m.z()) > radius) continue;
-            double dx = canvas.screenXD(m.x() + 0.5) - x;
-            double dy = canvas.screenYD(m.y() + 0.5) - y;
-            double distance = dx * dx + dy * dy;
-            if (distance < best) {
-                best = distance;
-                id = m.id();
+        // Hover runs on every Shift-move. Visit indexed slices without copying the whole stack.
+        class Nearest {
+            double best = (double) tolerance * tolerance;
+            int id;
+            void check(MarkerStore.Marker m) {
+                double dx = canvas.screenXD(m.x() + 0.5) - x;
+                double dy = canvas.screenYD(m.y() + 0.5) - y;
+                double distance = dx * dx + dy * dy;
+                if (distance < best || (distance == best && (id == 0 || m.id() < id))) {
+                    best = distance;
+                    id = m.id();
+                }
             }
         }
-        return id;
+        var nearest = new Nearest();
+        store.forEachNear(z, showAll ? depth : radius, nearest::check);
+        return nearest.id;
     }
     private Color highlight = Color.WHITE;
 
@@ -101,6 +113,13 @@ public final class MarkerLayer extends Roi {
         highlight = Objects.requireNonNull(color);
     }
 
+    public void replaceStore(MarkerStore replacement) {
+        store = Objects.requireNonNull(replacement);
+        selected = 0;
+        moving = 0;
+        input = null;
+    }
+
     @Override public boolean contains(int x, int y) { return false; }
     @Override public boolean containsPoint(double x, double y) { return false; }
 
@@ -117,6 +136,7 @@ public final class MarkerLayer extends Roi {
             g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
             int outer = CENTER_RADIUS + RING_STEP * (store.visibleCategories().size() - 1);
             store.forEachNear(z, showAll ? depth : radius, marker -> {
+                if (marker.id() == moving) return;
                 // Integer coordinates identify pixels. Anchor at the pixel center even at high zoom.
                 int x = canvas.screenXD(marker.x() + 0.5);
                 int y = canvas.screenYD(marker.y() + 0.5);
@@ -125,6 +145,14 @@ public final class MarkerLayer extends Roi {
                 boolean filled = Math.abs(marker.z() - z) <= radius;
                 drawMarker(g, marker.id(), x, y, filled);
             });
+            if (moving != 0) {
+                var marker = store.marker(moving);
+                boolean near = Math.abs(marker.z() - z) <= radius;
+                if (showAll || near) {
+                    drawMarker(g, moving, canvas.screenXD(marker.x() + 0.5) + moveDX,
+                            canvas.screenYD(marker.y() + 0.5) + moveDY, near);
+                }
+            }
             if (input != null && inputZ == z) {
                 int x = canvas.screenXD(inputX + 0.5), y = canvas.screenYD(inputY + 0.5);
                 int w = g.getFontMetrics().stringWidth(input) + 8;
@@ -146,7 +174,12 @@ public final class MarkerLayer extends Roi {
         int r = CENTER_RADIUS;
         for (int i = 0; i < categories.size(); i++, r += RING_STEP) {
             Category category = categories.get(i);
-            g.setColor(store.assigned(id, category.id()) ? category.color() : Color.BLACK);
+            Color ink = Color.BLACK;
+            if (store.assigned(id, category.id())) {
+                ink = category.gradient() != null || category.type() == Category.Type.CATEGORICAL
+                        ? category.colorFor(store.value(id, category.id()).orElseThrow()) : category.color();
+            }
+            g.setColor(ink);
             // drawOval includes both endpoints, giving diameters of 5, 11, 17, ...
             g.drawOval(x - r, y - r, 2 * r, 2 * r);
             if (i == 0 && filled) g.fillOval(x - r, y - r, 2 * r, 2 * r);

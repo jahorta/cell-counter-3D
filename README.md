@@ -4,6 +4,14 @@ A Fiji plugin for manual annotation of image stacks. This development build
 connects a shared Swing panel to independent annotation sessions and live
 ImageJ overlays. Use test data while the file workflow is in development.
 
+## Run or debug in Eclipse
+
+Import the project as an existing Maven project with JDK 21. If it is already open, refresh the project. Choose **Run → Run Configurations → Java Application → FijiLauncher** and click **Run**, or select the same configuration under **Debug Configurations** for breakpoints.
+
+The shared [Eclipse configuration](FijiLauncher.launch) supplies the Java 21 VM option Fiji needs. [FijiLauncher](src/test/java/cc3d/FijiLauncher.java) starts Fiji in the Eclipse-launched JVM with the workspace classes and opens the counting panel. Open a test image in Fiji and click **Initialize**. Close the panel and quit Fiji before relaunching to pick up changes. No plugin JAR installation is needed for this workflow.
+
+The launcher defaults to `C:\Fiji`. For a different installation, append `-Dfiji.dir="D:\Path To\Fiji"` to the configuration's **Arguments → VM arguments**, keeping `--add-opens=java.base/java.lang=ALL-UNNAMED`.
+
 ## Build and install
 
 Use JDK 21 and Maven 3.9 or later.
@@ -18,57 +26,87 @@ the ImageJ API. JUnit is used only in tests.
 
 ## First counting pass
 
-1. Open a test stack, activate its window and press **Initialize** in the panel.
-   The first image starts empty. Initialize another image to copy the last
-   active session's category definitions. Counts, markers and history stay separate.
-2. Click **+ Category**. Try a plain Nucleus tag, integer Puncta and ordinal
-   Intensity. Supply ordinal labels in order, separated by commas.
-3. Select a row and click the image with the **Cell Counter 3D Tool**.
-   Plain tags place immediately. For integers and ordinals, type a value beside
-   the marker and press Enter or click again to confirm the original location.
-   Escape cancels pending input. Alt-click removes a marker in Add / Remove.
-4. Switch to **Edit**. Click a marker or use Previous and Next to review markers
-   in creation order. Choose a category and Assigned or Unassigned to restrict
-   navigation. The filter leaves the drawing unchanged.
-5. Use **Save** for the selected image. This writes a UTF-8 `.cc3dini` file
-   including every live marker, even when filtered. **Loading and automatic
-   recovery are not yet available.** Save before closing the source image.
-   A closed image with unsaved edits remains listed so its annotations can
-   still be saved. Closing the panel prompts for unsaved sessions.
+1. Open a test stack, activate its window and press **Initialize** in the panel. The image title gains a single `CC3D - ` prefix. The first image starts empty. Initialize another image to copy the last active session's category definitions. Counts, markers and history stay separate.
+2. Click **+ Category** to create a plain tag with an automatic color. Type a name such as Nucleus and press Enter, or press Escape to keep the default name. Open the row gear to choose Integer, Ordinal or Categorical before placing markers. Enter ordinal levels one per line or use **+ Add choice** for categorical values.
+3. Select a category row and click the initialized image with a selection tool such as Rectangle. Plain tags and the selected categorical choice place immediately. For integers and ordinals, type a value beside the marker and press Enter or click again to confirm the original location. Escape cancels pending input. Alt-click removes a marker in Add / Remove.
+4. Switch to **Edit**. Click a marker or use Previous and Next to review markers in creation order. Filter by assignment or by a specific categorical choice to restrict navigation. The filter leaves the drawing unchanged.
+5. Use **Save** for the selected image. This writes a UTF-8 `.cc3dini` file with the original image name and every live marker, even when filtered. **Reopening native .cc3dini files and automatic recovery are not yet available.** A closed image with unsaved edits remains listed so its annotations can still be saved.
+
+## Import Cell Counter X XML
+
+1. Initialize the target image and choose **File → Import Cell Counter X XML**. The importer checks image width, height and marker coordinates, including Z. Check the filenames in the preview. XML lacks a time axis, so a marker on a given Z slice applies across frames.
+2. Every source type starts as a separate plain category, including types with zero markers. To combine types, Ctrl-click or Shift-click their rows and choose **Map selected**. Enter a destination name and choose a format. Leave unrelated rows alone. Select a single row to rename its destination.
+3. Review the destination and value columns. Repeat for other groups as needed. **Reset selected groups** restores the original plain definitions for the entire selected group. Combining types is exclusive to this preview. Existing categories cannot be joined or split.
+4. **Import annotations** replaces the selected image’s categories, markers and undo history. The panel offers to save unsaved work first. Each XML marker becomes one marker in file order, even when coordinates coincide. **Save** writes a separate native file and leaves the XML unchanged.
+
+| Destination format | How to map the source rows |
+| --- | --- |
+| Categorical | Give each source a distinct choice label. For example, group Diakinesis, Diplotene and Pachytene under Stage. Each marker can have one Stage choice at a time. Its ring keeps the source color. |
+| Integer | Check the numbers suggested from source names such as “5 foci” and “6 foci”. Edit any suggestion and fill every blank. Zero is a valid assignment. |
+| Ordinal | Edit the level labels and move rows into order from lowest to highest. |
+
+A group is visible if any source was visible. Integer and ordinal groups use the first row’s color.
+
+To reuse only the definitions, choose **Categories → Import categories from XML**. This appends new categories without importing markers or requiring matching image dimensions. Give each destination a name distinct from existing categories.
+
+## Closing the panel
+
+**Closing Cell Counter 3D also closes all initialized images.** Other images stay open, even if their titles start with `CC3D - `. The panel asks about unsaved annotations before closing any images. Cancelling at this stage keeps all images open.
+
+Fiji then closes the initialized images one at a time and may ask to save changes to the images themselves. The plugin removes its marker overlay and any prefix it added before this prompt. Cancelling in Fiji restores the current image's counting session and stops the close sequence. Images already closed remain closed.
+
+Avoid saving or flattening the source image directly while the counting overlay is attached. ImageJ can serialize the temporary overlay as a rectangle and cannot reconstruct the markers from it.
 
 ## Controls
 
-Keep the counting tool selected for mouse and keyboard annotation. Switch
-to other ImageJ tools for normal image interaction. Reselect the counting
-tool or click a category to resume.
+Cell Counter 3D leaves the ImageJ toolbar unchanged. On initialized images, use the built-in selection tools, lines, Arrow, Angle, Point, Multipoint, Wand or Text for counting. The same tools work in both modes. **Add / Remove** places or removes markers and **Edit** selects or moves existing markers.
+
+Hand, Zoom, Eyedropper and custom tools on the right keep their normal functions. Annotation shortcuts and Alt-wheel counting pause while one of those tools is selected. Switch back to a selection tool to resume. Uninitialized images always keep their native controls.
 
 | Action | Control |
 | --- | --- |
 | Change category | Click row or use Up / Down |
-| Rename or recolor | Double-click category name |
+| Rename inline | Double-click category name or choose Categories → Rename |
+| Set category properties | Click the row gear or choose Categories → Properties |
 | Change ring order or visibility | Drag row or click its eye |
+| Inspect a visible marker in either mode | Right-click the marker, then press Escape or click elsewhere to dismiss |
 | Select and center in Edit | Click marker |
 | Apply active category in Edit | Alt-click marker |
-| Move on the same Z plane in Edit | Shift-drag and release |
+| Move on the same Z plane in Edit | Hold Shift over a marker and drag with the left button. Release to commit. |
+| Cancel a move | Press the right mouse button while dragging, press Escape or release outside the image |
 | Previous / next in Edit | Left / Right |
 | Toggle plain tag and stay | Space |
 | Assign and advance | Enter, after typing a number for integer or ordinal |
 | Adjust count or ordinal | + / − or Alt-wheel |
-| Clear current assignment | Backspace outside numeric entry or Clear tag |
-| Undo / redo marker changes | Panel buttons or Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z |
+| Clear current assignment in Edit | Backspace outside numeric entry or Clear tag |
+| Undo / redo marker and category format changes | Panel buttons or Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z |
 
-The selected row sets the active category. In Edit the indicator beside each
-name shows the selected marker's assignment. The rightmost number counts
-all markers assigned to that category. Category configuration changes are
-outside the current undo history.
+The selected row sets the active category. Beside the color swatch, a dot indicates a plain tag, a number sign indicates an integer, rising bars indicate an ordinal and a diamond indicates a categorical choice. The rightmost number counts all markers assigned to that category. Type, levels and choices can change while no markers are assigned. Creation, renaming, color, visibility and row order remain outside the undo history.
 
-The Z radius defaults to two slices on each side. **All slices** adds hollow
-centers outside this range. Brackets indicate selection. **Compact** hides
-filter and display settings. Hide markers affects the plugin layer only.
+For **Categorical**, the picker shows each choice’s number, color, label and count. Choose once to place multiple markers with that value. In **Edit**, select a marker and use **Apply** to change its value, or Alt-click a marker to apply the selected choice directly. Typing a choice number and pressing Enter assigns it and advances.
 
-Close the counting panel before saving or flattening the original image.
-ImageJ can serialize overlay ROIs into image files and cannot reconstruct
-the dynamic marker layer from a saved rectangle.
+**Edit** shows review navigation, filters and the selected marker’s assignment beside each name. **Clear tag** is enabled only when that marker has the active assignment, including an integer zero. It removes that assignment and leaves the marker in place. Space toggles plain membership.
+
+Hold **Shift** in Edit to see a pointing hand over a movable marker. The cursor changes to a four-way arrow during the drag. The marker and its brackets follow your pointer from where you grabbed it. A completed move takes one undo step. Right-clicking during a drag immediately cancels the move and skips the tooltip.
+
+Use the number row or numeric keypad for integer and ordinal values. While a value is pending, Cell Counter 3D intercepts digit shortcuts such as ImageJ’s Gel Analyzer commands. Confirm with Enter or cancel with Escape. In Edit mode, typing a digit on a selected numeric marker starts a new edit.
+
+Click **Display** to expand or collapse the bottom of the window while keeping the category list the same height. Inside Display, **Compact** hides the review filters and marker display settings while keeping **Compact** and **On top** accessible. Both options are also available from the menu bar gear.
+
+The Z radius defaults to two slices on each side. **All slices** adds hollow centers outside this range. Selection brackets appear only in **Edit** mode. **Hide markers** affects the plugin layer only.
+
+## Marker values and colors
+
+Right-click a marker with a counting tool to see its ID, original Z slice and all assigned values with their colors, including assignments for hidden categories. Inspection leaves the selection unchanged. Right-clicking empty space keeps ImageJ’s usual behavior.
+
+Open a category’s row gear to change colors, even after assigning markers. The swatch beside the category name previews its colors.
+
+- **Plain** uses one color.
+- **Integer** starts with one color. Enable **Use gradient**, choose the low and high colors and set a fixed minimum and maximum. A count beyond either limit uses the nearest endpoint color. The tooltip and saved file retain the exact count.
+- **Ordinal** starts with one color. Enable **Use gradient** to distribute colors evenly from the first level to the last. A single level uses the low color.
+- **Categorical** has a color button beside each choice. Imported choices keep their original colors until you change them.
+
+Unassigned rings remain black. An assigned zero uses the category’s color settings. Saving annotations includes the gradient settings and individual choice colors.
 
 ## Model conventions
 

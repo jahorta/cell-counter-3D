@@ -1,43 +1,51 @@
 package cc3d;
 
 import cc3d.model.Category;
+
 import javax.swing.*;
 import java.awt.*;
-import java.awt.event.MouseAdapter;
-import java.awt.event.MouseEvent;
-import java.util.ArrayList;
-import java.util.UUID;
+import java.awt.event.*;
 
 /** The same rows select placement categories and show the current marker's assignments. */
 final class CategoryList extends JList<Category> {
+    private static final int EYE_END = 24;
+    private static final int NAME_START = 68;
+    private static final int GEAR_WIDTH = 30;
     private Session session;
     private final Runnable changed;
     private boolean editing;
     private int drag = -1;
+    private JTextField editor;
+    private Category renaming;
 
     CategoryList(Runnable changed) {
         this.changed = changed;
         setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        setFixedCellHeight(27);
+        setFixedCellHeight(30);
         setVisibleRowCount(6);
         setCellRenderer((list, c, i, selected, focus) -> row(c, selected));
-        setToolTipText("Click the eye to hide a ring. Drag to reorder. Double-click to edit.");
+        ToolTipManager.sharedInstance().registerComponent(this);
         addMouseListener(new MouseAdapter() {
             @Override public void mousePressed(MouseEvent e) {
                 drag = -1;
-                int i = locationToIndex(e.getPoint());
-                if (session == null || i < 0 || !getCellBounds(i, i).contains(e.getPoint())) return;
+                int i = rowAt(e);
+                if (i < 0 || session == null || !SwingUtilities.isLeftMouseButton(e)) return;
+                if (!finishRename(true)) return;
                 Category c = getModel().getElementAt(i);
-                if (e.getX() < 25) {
-                    session.store.updateCategory(new Category(c.id(), c.name(), c.type(), c.color(),
-                            !c.visible(), c.levels()));
-                    session.dirty = true;
+                if (e.getX() < EYE_END) {
+                    session.updateCategory(new Category(c.id(), c.name(), c.type(), c.color(),
+                            !c.visible(), c.levels(), c.gradient()));
                 } else {
                     session.category = c.id();
-                    drag = i;
+                    if (!onGear(e)) drag = i;
                 }
                 changed.run();
-                if (e.getClickCount() == 2 && e.getX() >= 25) edit(c);
+                if (onGear(e)) {
+                    properties();
+                } else if (e.getClickCount() == 2 && e.getX() >= NAME_START) {
+                    drag = -1;
+                    rename();
+                }
             }
 
             @Override public void mouseReleased(MouseEvent e) {
@@ -52,107 +60,161 @@ final class CategoryList extends JList<Category> {
         });
     }
 
+    @Override public boolean getScrollableTracksViewportWidth() { return true; }
+
+    private int rowAt(MouseEvent e) {
+        int index = locationToIndex(e.getPoint());
+        return index >= 0 && getCellBounds(index, index).contains(e.getPoint()) ? index : -1;
+    }
+
+    private boolean onGear(MouseEvent e) { return e.getX() >= getWidth() - GEAR_WIDTH; }
+
+    @Override public String getToolTipText(MouseEvent e) {
+        int i = rowAt(e);
+        if (i < 0) return null;
+        Category c = getModel().getElementAt(i);
+        if (onGear(e)) return "Category properties";
+        if (e.getX() < EYE_END) return c.visible() ? "Hide category" : "Show category";
+        String type = switch (c.type()) {
+            case PLAIN -> "Plain";
+            case INTEGER -> "Integer";
+            case ORDINAL -> "Ordinal";
+            case CATEGORICAL -> "Categorical";
+        };
+        String details = c.name() + " (" + type + ")";
+        if (editing && session.selected > 0) {
+            Integer n = session.assignment(session.selected, c);
+            details += " \u2022 " + (n == null ? "Unassigned" : describe(c, n));
+        }
+        return details + " \u2022 Double-click to rename, drag to reorder";
+    }
+
     void update(Session s, boolean edit) {
+        if (session != s || (renaming != null && renaming != s.active())) {
+            finishRename(false);
+            drag = -1;
+        }
         session = s;
         editing = edit;
-        if (s == null) {
-            setListData(new Category[0]);
-            return;
-        }
-        setListData(s.store.categories().toArray(Category[]::new));
-        setSelectedValue(s.active(), true);
+        setListData(s == null ? new Category[0] : s.store.categories().toArray(Category[]::new));
+        if (s != null) setSelectedValue(s.active(), true);
     }
 
     private JPanel row(Category c, boolean active) {
-        JPanel panel = new JPanel(new BorderLayout(5, 0));
+        JPanel panel = new JPanel(new BorderLayout(4, 0));
         panel.setBorder(BorderFactory.createEmptyBorder(0, 4, 0, 6));
         panel.setBackground(active ? getSelectionBackground() : getBackground());
         Color ink = active ? getSelectionForeground() : getForeground();
-        JLabel label = new JLabel(c.name(), new Icon() {
-            public int getIconWidth() { return 37; }
-            public int getIconHeight() { return 18; }
-            public void paintIcon(Component component, Graphics g, int x, int y) {
-                g.setColor(ink);
-                g.drawOval(x, y + 4, 16, 9);
-                g.fillOval(x + 6, y + 7, 5, 5);
-                if (!c.visible()) g.drawLine(x, y + 16, x + 16, y + 1);
-                g.setColor(c.color());
-                g.fillOval(x + 23, y + 3, 12, 12);
-            }
-        }, SwingConstants.LEFT);
+        JLabel label = new JLabel(c.name(), PanelIcons.category(c), SwingConstants.LEFT);
         label.setForeground(ink);
         panel.add(label);
-        String value = "";
+        JPanel trailing = new JPanel(new BorderLayout(14, 0));
+        trailing.setOpaque(false);
         if (editing && session.selected > 0) {
             Integer n = session.assignment(session.selected, c);
-            value = (n == null ? "—" : describe(c, n)) + "     ";
+            JLabel value = new JLabel(n == null ? "\u2014" : describe(c, n), SwingConstants.RIGHT);
+            value.setForeground(ink);
+            Dimension size = value.getPreferredSize();
+            size.width = Math.min(size.width, 75);
+            value.setPreferredSize(size);
+            trailing.add(value, BorderLayout.CENTER);
         }
-        JLabel counts = new JLabel(value + session.store.count(c.id()));
+        JLabel counts = new JLabel(Integer.toString(session.store.count(c.id())), PanelIcons.GEAR, SwingConstants.RIGHT);
+        counts.setHorizontalTextPosition(SwingConstants.LEFT);
+        counts.setIconTextGap(10);
         counts.setForeground(ink);
-        panel.add(counts, BorderLayout.EAST);
+        trailing.add(counts, BorderLayout.EAST);
+        panel.add(trailing, BorderLayout.EAST);
         return panel;
     }
 
     static String describe(Category c, int value) {
         return switch (c.type()) {
-            case PLAIN -> "✓";
+            case PLAIN -> "\u2713";
             case INTEGER -> Integer.toString(value);
-            case ORDINAL -> c.levels().stream().filter(l -> l.id() == value)
+            case ORDINAL, CATEGORICAL -> c.levels().stream().filter(l -> l.id() == value)
                     .findFirst().map(Category.Level::label).orElse("?");
         };
     }
 
-    void edit(Category old) {
-        if (session == null) return;
-        Session owner = session;
-        JTextField name = new JTextField(old == null ? "" : old.name(), 18);
-        JComboBox<Category.Type> type = new JComboBox<>(Category.Type.values());
-        JTextField levels = new JTextField("Low, Medium, High");
-        if (old != null) {
-            type.setSelectedItem(old.type());
-            type.setEnabled(false);
-            levels.setText(old.levels().stream().map(Category.Level::label)
-                    .collect(java.util.stream.Collectors.joining(", ")));
-            levels.setEditable(false);
-        }
-        levels.setEnabled(type.getSelectedItem() == Category.Type.ORDINAL);
-        type.addActionListener(e -> levels.setEnabled(type.getSelectedItem() == Category.Type.ORDINAL));
-        JButton color = new JButton("Choose color");
-        color.setBackground(old == null ? Color.getHSBColor((owner.store.categories().size() * .38f + .5f) % 1,
-                .85f, 1f) : old.color());
-        color.addActionListener(e -> {
-            Color next = JColorChooser.showDialog(this, "Category color", color.getBackground());
-            if (next != null) color.setBackground(next);
+    void create() {
+        if (session == null || !finishRename(true)) return;
+        session.addPlainCategory();
+        changed.run();
+        rename();
+    }
+
+    void rename() {
+        if (session == null || session.active() == null || editor != null) return;
+        renaming = session.active();
+        var field = new JTextField(renaming.name());
+        editor = field;
+        field.addActionListener(e -> {
+            if (finishRename(true)) requestFocusInWindow();
         });
-        Object[] fields = {"Name", name, "Type", type, "Ordinal levels (comma separated)", levels, color};
-        while (JOptionPane.showConfirmDialog(this, fields, old == null ? "New category" : "Edit category",
-                JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) == JOptionPane.OK_OPTION) {
-            if (session != owner) return;
-            String title = name.getText().strip();
-            if (title.isEmpty() || owner.store.categories().stream().anyMatch(c -> c != old && c.name().equals(title))) {
-                JOptionPane.showMessageDialog(this, "Enter a unique category name.");
-                continue;
+        field.registerKeyboardAction(e -> {
+            finishRename(false);
+            requestFocusInWindow();
+        }, KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), WHEN_FOCUSED);
+        field.addFocusListener(new FocusAdapter() {
+            @Override public void focusLost(FocusEvent e) {
+                if (editor == field) finishRename(true);
             }
-            var options = new ArrayList<Category.Level>();
-            var kind = (Category.Type) type.getSelectedItem();
-            if (kind == Category.Type.ORDINAL) {
-                for (String text : levels.getText().split(",")) {
-                    if (!text.isBlank()) options.add(new Category.Level(options.size() + 1, text.strip()));
-                }
-                if (options.isEmpty()) {
-                    JOptionPane.showMessageDialog(this, "Enter at least one ordinal level.");
-                    continue;
-                }
-            }
-            String id = old == null ? UUID.randomUUID().toString() : old.id();
-            Category category = new Category(id, title, kind, color.getBackground(),
-                    old == null || old.visible(), old == null ? options : old.levels());
-            if (old == null) owner.store.addCategory(category);
-            else owner.store.updateCategory(category);
-            owner.category = id;
-            owner.dirty = true;
+        });
+        add(field);
+        positionEditor();
+        field.selectAll();
+        field.requestFocusInWindow();
+    }
+
+    @Override public void doLayout() {
+        super.doLayout();
+        positionEditor();
+    }
+
+    private void positionEditor() {
+        if (editor == null) return;
+        int index = session.store.categories().indexOf(renaming);
+        if (index < 0) return;
+        Rectangle cell = getCellBounds(index, index);
+        editor.setBounds(NAME_START - 4, cell.y, getWidth() - NAME_START - GEAR_WIDTH, cell.height);
+    }
+
+    boolean finishRename(boolean save) {
+        if (editor == null) return true;
+        String name = editor.getText().strip();
+        Category c = renaming;
+        remove(editor);
+        editor = null;
+        renaming = null;
+        repaint();
+        if (!save || name.equals(c.name())) return true;
+        try {
+            if (name.isEmpty()) throw new IllegalArgumentException("Enter a category name.");
+            session.updateCategory(new Category(c.id(), name, c.type(), c.color(), c.visible(), c.levels(), c.gradient()));
             changed.run();
-            return;
+            return true;
+        } catch (IllegalArgumentException invalid) {
+            JOptionPane.showMessageDialog(this, invalid.getMessage() + " Keeping \u201c" + c.name() + "\u201d.");
+            return false;
+        }
+    }
+
+    void properties() {
+        if (!finishRename(true) || session == null || session.active() == null) return;
+        Session owner = session;
+        Category old = owner.active();
+        var form = new CategoryProperties(old, owner.store.count(old.id()) == 0);
+        while (JOptionPane.showConfirmDialog(this, form, "Category properties",
+                JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) == JOptionPane.OK_OPTION) {
+            if (session != owner || owner.active() != old) return;
+            try {
+                owner.updateCategory(form.definition());
+                changed.run();
+                return;
+            } catch (IllegalArgumentException invalid) {
+                JOptionPane.showMessageDialog(this, invalid.getMessage());
+            }
         }
     }
 }

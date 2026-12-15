@@ -196,13 +196,39 @@ public final class MarkerStore {
         refreshVisibility();
     }
 
+    /** Retain both columns so undoing a format change also restores values on deleted rows. */
+    public record FormatChange(Runnable undo, Runnable redo) {}
+
+    public FormatChange changeEmptyFormat(String key, Category.Type type, List<Category.Level> levels) {
+        Column before = column(key);
+        if (before.count != 0) throw new IllegalStateException("Category still has assignments");
+        Category c = before.definition;
+        Column after = new Column(new Category(key, c.name(), type, c.color(), c.visible(), levels));
+        FormatChange change = new FormatChange(() -> restoreFormat(before), () -> restoreFormat(after));
+        change.redo().run();
+        return change;
+    }
+
+    private void restoreFormat(Column next) {
+        Category format = next.definition;
+        Column previous = column(format.id());
+        Category c = previous.definition;
+        // Name, color, visibility and order can change independently of the recorded format.
+        next.definition = new Category(c.id(), c.name(), format.type(), c.color(), c.visible(), format.levels(),
+                format.gradient());
+        order.set(order.indexOf(c), next.definition);
+        columns.put(c.id(), next);
+        if (filtered == previous) filtered = null;
+        refreshVisibility();
+    }
+
     /** Change display metadata or reorder levels without silently converting data. */
     public void updateCategory(Category category) {
         Column c = column(category.id());
         if (category.type() != c.definition.type()) {
             throw new IllegalArgumentException("Type changes require explicit value conversion");
         }
-        if (category.type() == Category.Type.ORDINAL &&
+        if (!category.levels().isEmpty() &&
                 c.assigned.stream().anyMatch(i -> !category.accepts(c.values[i]))) {
             throw new IllegalArgumentException("A removed level is still assigned");
         }

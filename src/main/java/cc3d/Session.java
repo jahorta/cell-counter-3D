@@ -5,22 +5,32 @@ import cc3d.model.MarkerStore;
 import cc3d.model.MarkerStore.Marker;
 import cc3d.render.MarkerLayer;
 import ij.ImagePlus;
+import ij.gui.Overlay;
 
+import java.awt.Color;
 import java.util.ArrayDeque;
+import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
+import java.util.UUID;
+import java.util.function.BooleanSupplier;
 
 /** One image's state. Accessed only on the event thread. */
 final class Session {
+    private static final String TITLE_PREFIX = "CC3D - ";
     final ImagePlus image;
-    final MarkerStore store;
+    MarkerStore store;
     final MarkerLayer layer;
     final String title;
+    private String titleBeforePrefix;
     final int[] dimensions;
     String category;
     int selected;
     boolean dirty;
     String filter;
     boolean assigned = true;
+    Integer filterChoice;
+    private final HashMap<String, Integer> choices = new HashMap<>();
     private record Change(Runnable undo, Runnable redo) {}
     private final ArrayDeque<Change> undo = new ArrayDeque<>();
     private final ArrayDeque<Change> redo = new ArrayDeque<>();
@@ -32,7 +42,48 @@ final class Session {
         store = new MarkerStore(dimensions[0], dimensions[1], dimensions[3]);
         definitions.forEach(store::addCategory);
         layer = MarkerLayer.attach(image, store);
+        markImageTitle();
         activate(null);
+    }
+
+    void markImageTitle() {
+        String name = image.getTitle();
+        if (name.startsWith(TITLE_PREFIX)) return;
+        titleBeforePrefix = name;
+        image.setTitle(TITLE_PREFIX + name);
+    }
+
+    void restoreImageTitle() {
+        if (titleBeforePrefix != null && image.getTitle().equals(TITLE_PREFIX + titleBeforePrefix)) {
+            image.setTitle(titleBeforePrefix);
+        }
+    }
+
+    // ImageJ may save the image during close. Keep the original overlay intact for cancellation.
+    boolean closeImage(BooleanSupplier closeWindow) {
+        Overlay original = image.getOverlay();
+        boolean hidden = image.getHideOverlay();
+        String displayedTitle = image.getTitle();
+        boolean closed = false;
+        try {
+            restoreImageTitle();
+            if (original != null) {
+                Overlay user = original.create();
+                for (var roi : original) if (roi != layer) user.add(roi);
+                if (user.size() != original.size()) {
+                    image.setOverlay(user.size() == 0 ? null : user);
+                    image.setHideOverlay(hidden);
+                }
+            }
+            closed = closeWindow.getAsBoolean();
+            return closed;
+        } finally {
+            if (!closed) {
+                image.setTitle(displayedTitle);
+                image.setOverlay(original);
+                image.setHideOverlay(hidden);
+            }
+        }
     }
 
     @Override public String toString() {
@@ -51,8 +102,85 @@ final class Session {
         return store.categories().stream().filter(c -> c.id().equals(category)).findFirst().orElse(null);
     }
 
+    // A complete import is staged separately, so the live overlay never sees a partial file.
+    void install(LegacyImport.Result result, boolean categoriesOnly) {
+        if (categoriesOnly) {
+            var names = new HashSet<String>();
+            var ids = new HashSet<String>();
+            for (Category c : store.categories()) {
+                names.add(c.name());
+                ids.add(c.id());
+            }
+            for (Category c : result.store().categories()) {
+                if (!names.add(c.name()) || !ids.add(c.id())) {
+                    throw new IllegalArgumentException("Category already exists: " + c.name());
+                }
+            }
+            result.store().categories().forEach(store::addCategory);
+        } else {
+            store = result.store();
+            layer.replaceStore(store);
+            undo.clear();
+            redo.clear();
+            choices.clear();
+            selected = 0;
+            filter = null;
+            filterChoice = null;
+            assigned = true;
+        }
+        category = result.active();
+        if (result.choice() != null) choose(result.choice());
+        dirty = true;
+    }
+
+    int choice() {
+        Category c = active();
+        Integer value = choices.get(category);
+        return value != null && c.accepts(value) ? value : c.levels().getFirst().id();
+    }
+
+    void choose(int value) {
+        Category c = active();
+        if (c.type() != Category.Type.CATEGORICAL || !c.accepts(value)) {
+            throw new IllegalArgumentException("Unknown category choice");
+        }
+        choices.put(category, value);
+    }
+
+    void addPlainCategory() {
+        var names = new HashSet<String>();
+        store.categories().forEach(c -> names.add(c.name()));
+        int number = 1;
+        while (names.contains("Category " + number)) number++;
+        Color color = Color.getHSBColor((names.size() * .38f + .5f) % 1, .85f, 1f);
+        category = UUID.randomUUID().toString();
+        store.addCategory(new Category(category, "Category " + number, Category.Type.PLAIN, color));
+        dirty = true;
+    }
+
+    void updateCategory(Category next) {
+        Category old = store.categories().stream().filter(c -> c.id().equals(next.id())).findFirst().orElseThrow();
+        if (old.equals(next)) return;
+        if (store.categories().stream().anyMatch(c -> c != old && c.name().equals(next.name()))) {
+            throw new IllegalArgumentException("That category name is already in use.");
+        }
+        if (!next.sameFormat(old)) {
+            var change = store.changeEmptyFormat(old.id(), next.type(), next.levels());
+            record(change.undo(), change.redo());
+        }
+        store.updateCategory(next);
+        dirty = true;
+    }
+
+    boolean hasActiveAssignment() {
+        return selected != 0 && category != null && store.assigned(selected, category);
+    }
+
     List<Marker> matches() {
-        return filter == null ? store.inCreationOrder() : store.matching(filter, assigned);
+        if (filter == null) return store.inCreationOrder();
+        if (filterChoice == null) return store.matching(filter, assigned);
+        return store.matching(filter, true).stream()
+                .filter(m -> store.value(m.id(), filter).orElseThrow() == filterChoice).toList();
     }
 
     boolean step(boolean forward) {

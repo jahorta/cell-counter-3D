@@ -5,7 +5,6 @@ import cc3d.model.MarkerStore.Marker;
 import ij.ImagePlus;
 import ij.WindowManager;
 import ij.gui.ImageCanvas;
-import ij.gui.Toolbar;
 
 import javax.swing.*;
 import java.awt.*;
@@ -14,12 +13,18 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 final class CounterPanel extends JFrame implements KeyEventDispatcher {
     private Session current;
     private final List<Session> sessions = new ArrayList<>();
+    private final Map<Session, CanvasInput> inputs = new IdentityHashMap<>();
+    private final MarkerTooltip tooltip = new MarkerTooltip();
     private final JComboBox<Session> images = new JComboBox<>();
     private final JToggleButton edit = new JToggleButton("Edit");
     private final JButton save = button("Save", () -> save(current));
@@ -27,8 +32,12 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
     private final JButton redo = button("Redo", () -> history(false));
     private final JLabel status = new JLabel("Activate an image and click Initialize");
     private final JLabel total = new JLabel("0 markers");
-    private final JLabel position = new JLabel("—", SwingConstants.CENTER);
+    private final JLabel position = new JLabel("\u2014", SwingConstants.CENTER);
     private final JTextArea reference = new JTextArea();
+    private final JComboBox<Category.Level> choices = new JComboBox<>();
+    private final Map<Integer, Integer> choiceCounts = new HashMap<>();
+    private final JPanel choiceRow = new JPanel(new BorderLayout(4, 0));
+    private final JButton applyChoice = button("Apply", this::applyChoice);
     private final JComboBox<String> filter = new JComboBox<>();
     private final JComboBox<String> condition = new JComboBox<>(new String[]{"Assigned", "Unassigned"});
     private final JCheckBox all = new JCheckBox("All slices");
@@ -36,10 +45,24 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
     private final JSpinner radius = new JSpinner(new SpinnerNumberModel(2, 0, 99999, 1));
     private final CategoryList categories = new CategoryList(this::categoryChanged);
     private final JPanel controls = new JPanel();
-    private final JPanel extra = new JPanel();
+    private final JButton addCategory = button("+ Category", categories::create);
+    private final JButton clear = button("Clear tag", this::clearTag);
+    private final JPanel historyRow = row(undo, redo);
+    private final JPanel navigation = row(button("Previous", () -> step(false)), position, button("Next", () -> step(true)));
+    private final JPanel filters = row(filter, condition);
+    private final JPanel bottom = new JPanel();
+    private final JPanel display = new JPanel();
+    private final JPanel displaySettings = new JPanel();
+    private final JButton displayHeader = new JButton("\u25be  Display");
+    private boolean displayExpanded = true;
+    private final JCheckBox compact = new JCheckBox("Compact");
+    private final JCheckBox top = new JCheckBox("On top");
+    private final JMenuItem properties = item("Properties\u2026", categories::properties);
+    private final JMenuItem rename = item("Rename", categories::rename);
+    private final JMenuItem importAnnotations = item("Import Cell Counter X XML\u2026", () -> importLegacy(false));
+    private final JMenuItem importDefinitions = item("Import categories from XML\u2026", () -> importLegacy(true));
     private Color bracket = Color.WHITE;
     private boolean refreshing;
-    private int dragging;
     private Pending pending;
     private String digits = "";
     private record Pending(int x, int y, int z, boolean placement) {}
@@ -48,9 +71,13 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
     // Forward everything except Alt-wheel on an active numeric target.
     private final MouseWheelListener wheel = e -> {
         ImageCanvas canvas = (ImageCanvas) e.getComponent();
-        if (current != null && current.image.getCanvas() == canvas && e.isAltDown()
-                && Toolbar.getPlugInTool() instanceof CellCounter3D
-                && current.active() != null && current.active().type() != Category.Type.PLAIN
+        CanvasInput input = inputs.get(current);
+        if (input != null && canvas == input.canvas && input.dragging()) {
+            e.consume();
+            return;
+        }
+        if (e.isAltDown() && countingEnabled() && current.image.getCanvas() == canvas
+                && adjustable(current.active())
                 && (pending != null || (edit.isSelected() && current.selected != 0))) {
             increment(-e.getWheelRotation());
             e.consume();
@@ -64,10 +91,19 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
         @Override public void windowActivated(WindowEvent e) {
             for (Session s : sessions) if (s.image.getWindow() == e.getWindow()) activate(s);
         }
+        @Override public void windowDeactivated(WindowEvent e) {
+            for (CanvasInput input : inputs.values()) if (input.window == e.getWindow()) input.reset();
+        }
         @Override public void windowClosed(WindowEvent e) {
             for (Session s : List.copyOf(sessions)) {
-                if (s.image.getWindow() != null) continue;
+                CanvasInput input = inputs.get(s);
+                if (input == null || input.window != e.getWindow()) continue;
+                detachInput(s);
                 if (s == current) cancelInput();
+                if (s.image.getWindow() != null && s.image.getWindow() != e.getWindow()) {
+                    attachInput(s);
+                    continue;
+                }
                 if (!s.dirty) detach(s);
             }
             refresh();
@@ -79,9 +115,14 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
         setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
         setLayout(new BorderLayout(0, 5));
         ((JPanel) getContentPane()).setBorder(BorderFactory.createEmptyBorder(7, 7, 7, 7));
+        // Fiji's FlatLaf otherwise embeds the menu in the narrow window title.
+        getRootPane().putClientProperty("JRootPane.menuBarEmbedded", false);
+        setJMenuBar(menuBar());
         controls.setLayout(new BoxLayout(controls, BoxLayout.Y_AXIS));
         controls.add(row(button("Initialize", this::initialize), save));
+        controls.add(Box.createVerticalStrut(3));
         controls.add(images);
+        controls.add(Box.createVerticalStrut(5));
         images.addActionListener(e -> {
             if (refreshing || !(images.getSelectedItem() instanceof Session s)) return;
             activate(s);
@@ -97,74 +138,211 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
         add.addActionListener(e -> changeMode());
         edit.addActionListener(e -> changeMode());
         controls.add(row(add, edit));
-        controls.add(row(total, button("+ Category", () -> categories.edit(null))));
+        controls.add(Box.createVerticalStrut(5));
+        controls.add(row(total, addCategory));
         add(controls, BorderLayout.NORTH);
         add(new JScrollPane(categories), BorderLayout.CENTER);
 
-        JPanel bottom = new JPanel();
         bottom.setLayout(new BoxLayout(bottom, BoxLayout.Y_AXIS));
+        choices.setRenderer(new DefaultListCellRenderer() {
+            @Override public Component getListCellRendererComponent(JList<?> list, Object value, int index,
+                                                                     boolean selected, boolean focus) {
+                super.getListCellRendererComponent(list, "", index, selected, focus);
+                if (value instanceof Category.Level level) {
+                    setIcon(PanelIcons.swatch(level.color()));
+                    setText(level.id() + "  " + level.label() + " (" + choiceCounts.getOrDefault(level.id(), 0) + ")");
+                }
+                return this;
+            }
+        });
+        choices.setToolTipText("Choose a value for placement or Apply. Counts are in parentheses.");
+        choices.addActionListener(e -> {
+            if (refreshing || !(choices.getSelectedItem() instanceof Category.Level level)) return;
+            cancelInput();
+            current.choose(level.id());
+            categories.requestFocusInWindow();
+            refresh();
+        });
+        choiceRow.add(choices);
+        choiceRow.add(applyChoice, BorderLayout.EAST);
+        bottom.add(choiceRow);
         reference.setEditable(false);
         reference.setLineWrap(true);
         reference.setWrapStyleWord(true);
         reference.setBackground(bottom.getBackground());
         bottom.add(reference);
-        bottom.add(row(button("Previous", () -> step(false)), position, button("Next", () -> step(true))));
-        bottom.add(row(undo, redo, button("Clear tag", () -> {
-            if (current != null && edit.isSelected()) {
-                cancelInput();
-                current.apply(null);
-                refresh();
-            }
-        })));
-        extra.setLayout(new BoxLayout(extra, BoxLayout.Y_AXIS));
+        bottom.add(navigation);
+        historyRow.setBorder(BorderFactory.createEmptyBorder(3, 0, 3, 0));
+        bottom.add(historyRow);
         filter.addActionListener(e -> filterChanged());
         condition.addActionListener(e -> filterChanged());
-        extra.add(row(filter, condition));
-        extra.add(row(new JLabel("Z radius ±"), radius, all));
-        extra.add(row(hidden, button("Brackets…", () -> {
-            Color value = JColorChooser.showDialog(this, "Selection brackets", bracket);
-            if (value != null) bracket = value;
-            draw();
-        })));
+        bottom.add(filters);
+
+        displayHeader.setHorizontalAlignment(SwingConstants.LEFT);
+        displayHeader.setContentAreaFilled(false);
+        displayHeader.setBorder(BorderFactory.createEmptyBorder(4, 2, 4, 2));
+        displayHeader.setMaximumSize(new Dimension(Integer.MAX_VALUE, displayHeader.getPreferredSize().height));
+        displayHeader.setAlignmentX(Component.CENTER_ALIGNMENT);
+        displayHeader.addActionListener(e -> {
+            displayExpanded = !displayExpanded;
+            resizeSections();
+        });
+        bottom.add(displayHeader);
+        display.setLayout(new BoxLayout(display, BoxLayout.Y_AXIS));
+        displaySettings.setLayout(new BoxLayout(displaySettings, BoxLayout.Y_AXIS));
+        displaySettings.add(row(new JLabel("Z radius \u00b1"), radius, all));
+        displaySettings.add(row(hidden, button("Brackets\u2026", this::chooseBrackets)));
+        display.add(displaySettings);
+        display.add(row(compact, top));
         radius.addChangeListener(e -> draw());
         all.addActionListener(e -> draw());
         hidden.addActionListener(e -> draw());
-        bottom.add(extra);
-        var compact = new JCheckBox("Compact");
-        compact.addActionListener(e -> {
-            int delta = extra.getPreferredSize().height;
-            extra.setVisible(!compact.isSelected());
-            setSize(getWidth(), getHeight() + (compact.isSelected() ? -delta : delta));
-        });
-        var top = new JCheckBox("On top");
+        bottom.add(display);
+        compact.addActionListener(e -> resizeSections());
         top.addActionListener(e -> setAlwaysOnTop(top.isSelected()));
-        bottom.add(row(compact, top));
+        status.setAlignmentX(Component.CENTER_ALIGNMENT);
+        status.setMaximumSize(new Dimension(Integer.MAX_VALUE, status.getPreferredSize().height + 4));
+        status.setBorder(BorderFactory.createEmptyBorder(4, 0, 0, 0));
         bottom.add(status);
         add(bottom, BorderLayout.SOUTH);
-        setSize(310, 530);
+        setSize(340, 565);
         setLocationByPlatform(true);
         KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(this);
         addWindowListener(new WindowAdapter() {
             @Override public void windowClosing(WindowEvent event) {
-                for (Session s : sessions) {
+                if (!categories.finishRename(true)) return;
+                var closing = List.copyOf(sessions);
+                for (Session s : closing) {
                     if (!s.dirty) continue;
                     int answer = JOptionPane.showOptionDialog(CounterPanel.this, "Save changes to " + s.title + "?",
                             "Unsaved annotations", JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE,
                             null, new String[]{"Save", "Discard", "Cancel"}, "Save");
                     if (answer != 1 && (answer != 0 || !save(s))) return;
                 }
+                // Modal ImageJ save prompts can dispatch windowClosed events for earlier images.
+                for (Session s : closing) {
+                    var window = s.image.getWindow();
+                    if (window == null || window.isClosed() || window.getImagePlus() != s.image) continue;
+                    if (!s.closeImage(window::close)) {
+                        refresh();
+                        return;
+                    }
+                }
                 dispose();
             }
             @Override public void windowClosed(WindowEvent event) {
+                tooltip.dismiss();
                 KeyboardFocusManager.getCurrentKeyboardFocusManager().removeKeyEventDispatcher(CounterPanel.this);
                 List.copyOf(sessions).forEach(CounterPanel.this::detach);
-                if (Toolbar.getPlugInTool() instanceof CellCounter3D) Toolbar.getInstance().setTool(Toolbar.RECTANGLE);
                 closed.run();
             }
         });
+        updateSections();
         refresh();
     }
 
+    private JMenuBar menuBar() {
+        var bar = new JMenuBar();
+        var file = bar.add(new JMenu("File"));
+        file.add(item("Initialize image", this::initialize));
+        file.add(importAnnotations);
+        file.add(linkedItem("Save annotations\u2026", save));
+        file.addSeparator();
+        file.add(item("Close panel", () -> dispatchEvent(new WindowEvent(this, WindowEvent.WINDOW_CLOSING))));
+
+        var category = bar.add(new JMenu("Categories"));
+        category.add(linkedItem("Add category", addCategory));
+        category.add(rename);
+        category.add(properties);
+        category.addSeparator();
+        category.add(importDefinitions);
+
+        // FlatLaf reserves an icon column even in text-only menus. Settings uses it for checkmarks.
+        for (JMenu menu : List.of(file, category)) {
+            for (Component entry : menu.getMenuComponents()) {
+                if (entry instanceof JMenuItem item) {
+                    item.putClientProperty("FlatLaf.style", "minimumIconSize: 0,16");
+                    item.setIconTextGap(0);
+                }
+            }
+        }
+
+        bar.add(Box.createHorizontalGlue());
+        var settings = bar.add(new JMenu());
+        settings.setIcon(PanelIcons.GEAR);
+        settings.setToolTipText("Settings");
+        settings.getAccessibleContext().setAccessibleName("Settings");
+        settings.add(item("Selection brackets\u2026", this::chooseBrackets));
+        settings.addSeparator();
+        settings.add(toggleItem("Compact mode", compact));
+        settings.add(toggleItem("Always on top", top));
+        return bar;
+    }
+
+    private static JMenuItem item(String text, Runnable action) {
+        var item = new JMenuItem(text);
+        item.addActionListener(e -> action.run());
+        return item;
+    }
+
+    private static JMenuItem linkedItem(String text, JButton button) {
+        var item = item(text, () -> button.doClick(0));
+        item.setEnabled(button.isEnabled());
+        button.addPropertyChangeListener("enabled", e -> item.setEnabled(button.isEnabled()));
+        return item;
+    }
+
+    private static JCheckBoxMenuItem toggleItem(String text, JCheckBox box) {
+        var item = new JCheckBoxMenuItem(text);
+        box.addItemListener(e -> item.setSelected(box.isSelected()));
+        item.addActionListener(e -> box.doClick(0));
+        return item;
+    }
+
+    private void chooseBrackets() {
+        Color value = JColorChooser.showDialog(this, "Selection brackets", bracket);
+        if (value != null) {
+            bracket = value;
+            draw();
+        }
+    }
+
+    private void resizeSections() {
+        // Keep the user's category viewport height as the bottom controls grow or shrink.
+        int above = getHeight() - bottom.getPreferredSize().height;
+        updateSections();
+        setSize(getWidth(), above + bottom.getPreferredSize().height);
+    }
+
+    private void updateSections() {
+        boolean review = edit.isSelected();
+        navigation.setVisible(review);
+        if (review && clear.getParent() == null) historyRow.add(clear);
+        if (!review && clear.getParent() != null) historyRow.remove(clear);
+        filters.setVisible(review && !compact.isSelected());
+        displayHeader.setText(displayExpanded ? "\u25be  Display" : "\u25b8  Display");
+        displaySettings.setVisible(!compact.isSelected());
+        display.setVisible(displayExpanded);
+        int minimumHeight = 360;
+        if (filters.isVisible()) minimumHeight += filters.getPreferredSize().height;
+        if (displayExpanded) minimumHeight += display.getPreferredSize().height;
+        setMinimumSize(new Dimension(310, minimumHeight));
+        revalidate();
+    }
+
+    private void clearTag() {
+        if (!edit.isSelected() || current == null || !current.hasActiveAssignment()) return;
+        cancelInput();
+        current.apply(null);
+        refresh();
+    }
+
+    private void applyChoice() {
+        if (!edit.isSelected() || current == null || current.selected == 0) return;
+        cancelInput();
+        current.apply(current.choice());
+        refresh();
+    }
 
     private static JButton button(String title, Runnable action) {
         JButton b = new JButton(title);
@@ -173,7 +351,7 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
     }
 
     private static JPanel row(Component... components) {
-        JPanel p = new JPanel(new GridLayout(1, components.length, 3, 0));
+        JPanel p = new JPanel(new GridLayout(1, 0, 3, 0));
         for (Component component : components) p.add(component);
         return p;
     }
@@ -184,26 +362,47 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
             status.setText("Open an image first");
             return;
         }
-        CellCounter3D.activate();
         for (Session s : sessions) {
             if (s.image == image) {
+                s.markImageTitle();
+                attachInput(s);
                 activate(s);
                 return;
             }
         }
         Session s = new Session(image, current == null ? List.of() : current.store.categories());
         sessions.add(s);
-        image.getWindow().addWindowListener(windows);
-        image.getCanvas().addMouseWheelListener(wheel);
+        attachInput(s);
         activate(s);
     }
 
+    private boolean countingEnabled() {
+        CanvasInput input = inputs.get(current);
+        return input != null && input.enabled();
+    }
+
+    private void attachInput(Session s) {
+        CanvasInput old = inputs.get(s);
+        if (old != null && old.canvas == s.image.getCanvas() && old.window == s.image.getWindow()) return;
+        detachInput(s);
+        var input = new CanvasInput(s, edit::isSelected, e -> press(s, e), this::refresh, e -> tooltip.show(s, e));
+        inputs.put(s, input);
+        input.window.addWindowListener(windows);
+        input.canvas.addMouseWheelListener(wheel);
+    }
+
+    private void detachInput(Session s) {
+        CanvasInput input = inputs.remove(s);
+        if (input == null) return;
+        input.window.removeWindowListener(windows);
+        input.canvas.removeMouseWheelListener(wheel);
+        input.detach();
+    }
+
     private void detach(Session s) {
-        if (s.image.getWindow() != null) {
-            s.image.getWindow().removeWindowListener(windows);
-            s.image.getCanvas().removeMouseWheelListener(wheel);
-        }
+        detachInput(s);
         s.layer.detach(s.image);
+        s.restoreImageTitle();
         sessions.remove(s);
         if (current == s) {
             cancelInput();
@@ -220,27 +419,45 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
     }
 
     private void changeMode() {
+        updateSections();
         cancelInput();
-        CellCounter3D.activate();
         if (current != null && edit.isSelected() && current.selected == 0) step(true);
         else refresh();
     }
 
     private void categoryChanged() {
         cancelInput();
-        CellCounter3D.activate();
         refresh();
     }
 
     private void filterChanged() {
         if (refreshing || current == null) return;
         int index = filter.getSelectedIndex();
-        current.filter = index <= 0 ? null : current.store.categories().get(index - 1).id();
-        current.assigned = condition.getSelectedIndex() == 0;
+        Category c = index <= 0 ? null : current.store.categories().get(index - 1);
+        int option = condition.getSelectedIndex();
+        current.filterChoice = c != null && c.id().equals(current.filter) && option >= 2
+                ? c.levels().get(option - 2).id() : null;
+        current.filter = c == null ? null : c.id();
+        current.assigned = option != 1;
         cancelInput();
         current.selected = 0;
         if (edit.isSelected()) step(true);
         else refresh();
+    }
+
+    private void refreshChoices(Category c) {
+        boolean categorical = c != null && c.type() == Category.Type.CATEGORICAL;
+        choiceRow.setVisible(categorical);
+        if (!categorical) return;
+        choiceCounts.clear();
+        for (Marker m : current.store.matching(c.id(), true)) {
+            choiceCounts.merge(current.store.value(m.id(), c.id()).orElseThrow(), 1, Integer::sum);
+        }
+        choices.setModel(new DefaultComboBoxModel<>(c.levels().toArray(Category.Level[]::new)));
+        int value = current.choice();
+        for (Category.Level level : c.levels()) if (level.id() == value) choices.setSelectedItem(level);
+        applyChoice.setVisible(edit.isSelected());
+        applyChoice.setEnabled(current.selected != 0);
     }
 
     private void refresh() {
@@ -250,23 +467,43 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
             images.setSelectedItem(current);
             categories.update(current, edit.isSelected());
             save.setEnabled(current != null);
+            importAnnotations.setEnabled(current != null && current.image.getWindow() != null);
+            importDefinitions.setEnabled(importAnnotations.isEnabled());
+            addCategory.setEnabled(current != null);
+            properties.setEnabled(current != null && current.active() != null);
+            rename.setEnabled(properties.isEnabled());
+            clear.setEnabled(edit.isSelected() && current != null && current.hasActiveAssignment());
             undo.setEnabled(current != null && current.canUndo());
             redo.setEnabled(current != null && current.canRedo());
             filter.removeAllItems();
             filter.addItem("All markers");
+            condition.removeAllItems();
+            condition.addItem("Assigned");
+            condition.addItem("Unassigned");
             condition.setEnabled(current != null && current.filter != null);
-            total.setText((current == null ? 0 : current.store.size()) + " markers");
+            int count = current == null ? 0 : current.store.size();
+            total.setText(count + (count == 1 ? " marker" : " markers"));
             reference.setVisible(false);
-            position.setText("—");
+            refreshChoices(current == null ? null : current.active());
+            position.setText("\u2014");
             if (current == null) {
                 status.setText("Activate an image and click Initialize");
                 return;
             }
+            int option = current.assigned ? 0 : 1;
             for (Category c : current.store.categories()) {
                 filter.addItem(c.name());
-                if (c.id().equals(current.filter)) filter.setSelectedIndex(filter.getItemCount() - 1);
+                if (!c.id().equals(current.filter)) continue;
+                filter.setSelectedIndex(filter.getItemCount() - 1);
+                if (c.type() == Category.Type.CATEGORICAL) {
+                    for (Category.Level level : c.levels()) {
+                        condition.addItem("Is " + level.label());
+                        if (Integer.valueOf(level.id()).equals(current.filterChoice)) option = condition.getItemCount() - 1;
+                    }
+                }
             }
-            condition.setSelectedIndex(current.assigned ? 0 : 1);
+            if (option < 2) current.filterChoice = null;
+            condition.setSelectedIndex(option);
             Category c = current.active();
             if (c != null && c.type() == Category.Type.ORDINAL) {
                 reference.setText(c.levels().stream().map(l -> l.id() + " " + l.label())
@@ -275,10 +512,10 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
             }
             var matches = current.matches();
             int i = current.selected == 0 ? -1 : matches.indexOf(current.store.marker(current.selected));
-            position.setText((i < 0 ? "—" : i + 1) + " / " + matches.size());
-            status.setText(current.image.getWindow() == null ? "Image closed • save annotations" :
+            position.setText((i < 0 ? "\u2014" : i + 1) + " / " + matches.size());
+            status.setText(current.image.getWindow() == null ? "Image closed \u2022 save annotations" :
                     c == null ? "Create your first category" : edit.isSelected() ?
-                    "Click a marker to edit • Enter advances" : "Click to add • Alt-click to remove");
+                    "Click a marker to edit \u2022 Enter advances" : "Click to add \u2022 Alt-click to remove");
             draw();
         } finally {
             refreshing = false;
@@ -286,9 +523,12 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
     }
 
     private void draw() {
+        tooltip.dismiss();
         for (Session s : sessions) {
             s.layer.setVisibility((int) radius.getValue(), all.isSelected(), hidden.isSelected());
-            s.layer.select(s.selected, bracket);
+            s.layer.select(edit.isSelected() ? s.selected : 0, bracket);
+            CanvasInput input = inputs.get(s);
+            if (input != null) input.updateCursor();
             s.image.draw();
         }
     }
@@ -322,8 +562,42 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
         canvas.setMagnification(zoom);
     }
 
+    private void importLegacy(boolean categoriesOnly) {
+        Session target = current;
+        if (target == null || !categories.finishRename(true)) return;
+        if (pending != null) {
+            JOptionPane.showMessageDialog(this, "Confirm or cancel the pending value before importing.");
+            return;
+        }
+        var result = LegacyImportDialog.open(this, target, categoriesOnly);
+        if (result == null) return;
+        if (!categoriesOnly && target.dirty) {
+            int answer = JOptionPane.showOptionDialog(this,
+                    "Replace the unsaved annotations and undo history for " + target.title + "?",
+                    "Unsaved annotations", JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null,
+                    new String[]{"Save first", "Replace", "Cancel"}, "Cancel");
+            if (answer != 1 && (answer != 0 || !save(target))) return;
+        }
+        if (current != target || target.image.getWindow() == null
+                || !Arrays.equals(target.dimensions, target.image.getDimensions())) {
+            JOptionPane.showMessageDialog(this, "The target image changed. Import cancelled.");
+            return;
+        }
+        cancelInput();
+        try {
+            target.install(result, categoriesOnly);
+        } catch (IllegalArgumentException invalid) {
+            JOptionPane.showMessageDialog(this, invalid.getMessage(), "Import failed", JOptionPane.ERROR_MESSAGE);
+            return;
+        }
+        if (!categoriesOnly && edit.isSelected() && target.step(true)) center();
+        refresh();
+        status.setText("Imported " + result.store().categories().size() + " categories"
+                + (categoriesOnly ? "" : " and " + result.store().size() + " markers"));
+    }
+
     private boolean save(Session s) {
-        if (s == null) return false;
+        if (s == null || !categories.finishRename(true)) return false;
         if (s == current && pending != null) {
             JOptionPane.showMessageDialog(this, "Confirm or cancel the pending value before saving.");
             return false;
@@ -347,14 +621,9 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
         }
     }
 
-    void press(ImagePlus image, MouseEvent event) {
-        if (!SwingUtilities.isLeftMouseButton(event)) return;
-        Session s = sessions.stream().filter(it -> it.image == image).findFirst().orElse(null);
-        if (s == null) {
-            status.setText("Click Initialize for this image");
-            return;
-        }
+    private void press(Session s, MouseEvent event) {
         activate(s);
+        ImagePlus image = s.image;
         ImageCanvas canvas = image.getCanvas();
         if (pending != null && pending.placement()) {
             commit();
@@ -374,6 +643,7 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
                 int x = canvas.offScreenX(event.getX()), y = canvas.offScreenY(event.getY());
                 if (!valid(image, x, y)) return;
                 if (c.type() == Category.Type.PLAIN) s.place(x, y, image.getZ(), 1);
+                else if (c.type() == Category.Type.CATEGORICAL) s.place(x, y, image.getZ(), s.choice());
                 else {
                     pending = new Pending(x, y, image.getZ(), true);
                     preview();
@@ -382,11 +652,12 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
             }
         } else if (hit != 0) {
             s.selected = hit;
-            if (event.isShiftDown()) dragging = hit;
+            if (event.isShiftDown()) inputs.get(s).beginDrag(hit, event);
             else {
                 center();
                 if (event.isAltDown()) {
                     if (c.type() == Category.Type.PLAIN) s.apply(1);
+                    else if (c.type() == Category.Type.CATEGORICAL) s.apply(s.choice());
                     else {
                         beginEdit();
                         refresh();
@@ -403,14 +674,6 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
         return x >= 0 && x < image.getWidth() && y >= 0 && y < image.getHeight();
     }
 
-    void release(ImagePlus image, MouseEvent event) {
-        if (current == null || image != current.image || dragging == 0) return;
-        int x = image.getCanvas().offScreenX(event.getX()), y = image.getCanvas().offScreenY(event.getY());
-        if (valid(image, x, y)) current.move(dragging, x, y);
-        dragging = 0;
-        refresh();
-    }
-
     private void cancelInput() {
         if (pending != null) {
             current.layer.preview(0, 0, 0, null);
@@ -418,7 +681,8 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
         }
         pending = null;
         digits = "";
-        dragging = 0;
+        CanvasInput input = inputs.get(current);
+        if (input != null) input.cancelDrag();
     }
 
     private void beginEdit() {
@@ -428,7 +692,7 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
 
     private void preview() {
         current.layer.preview(pending.x(), pending.y(), pending.z(), digits.isEmpty() ? "?" : digits);
-        status.setText(current.active().name() + "  " + digits + "   Enter to confirm • Esc to cancel");
+        status.setText(current.active().name() + "  " + digits + "   Enter to confirm \u2022 Esc to cancel");
         current.image.draw();
     }
 
@@ -441,7 +705,7 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
             return;
         }
         if (!current.active().accepts(value)) {
-            status.setText("Choose a listed ordinal level");
+            status.setText("Choose a listed level or choice");
             return;
         }
         boolean placing = pending.placement();
@@ -452,9 +716,13 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
         else step(true);
     }
 
+    private static boolean adjustable(Category c) {
+        return c != null && (c.type() == Category.Type.INTEGER || c.type() == Category.Type.ORDINAL);
+    }
+
     private void increment(int direction) {
         Category c = current.active();
-        if (c.type() == Category.Type.PLAIN) return;
+        if (!adjustable(c)) return;
         Integer previous = pending == null ? current.assignment(current.selected, c) : null;
         long value;
         try {
@@ -474,16 +742,49 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
         }
     }
 
+    private void appendDigit(int digit) {
+        if (pending == null) beginEdit();
+        if (digits.length() < 11) digits += digit;
+        preview();
+    }
+
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
-        Component focus = e.getComponent();
-        if (current == null || e.getID() != KeyEvent.KEY_PRESSED || focus == null ||
-                current.image.getCanvas() == null || !(Toolbar.getPlugInTool() instanceof CellCounter3D)) {
+        if (e.getKeyCode() == KeyEvent.VK_SHIFT) {
+            for (CanvasInput input : inputs.values()) input.shiftChanged(e.getID() == KeyEvent.KEY_PRESSED);
+        }
+        CanvasInput input = inputs.get(current);
+        if (input != null && input.dragging() && e.getID() == KeyEvent.KEY_PRESSED) {
+            if (e.getKeyCode() == KeyEvent.VK_ESCAPE) {
+                input.cancelDrag();
+                e.consume();
+                return true;
+            }
+            // Keep review navigation and numeric edits from changing the target during a drag.
+            if (!e.isActionKey() && e.getKeyChar() == KeyEvent.CHAR_UNDEFINED) return false;
+            if (e.getComponent() == input.canvas || e.getComponent() == input.window) {
+                e.consume();
+                return true;
+            }
             return false;
         }
-        if (focus != current.image.getCanvas() && !(SwingUtilities.isDescendingFrom(focus, this)
+        if (e.getID() == KeyEvent.KEY_PRESSED && tooltip.dismiss() && e.getKeyCode() == KeyEvent.VK_ESCAPE) {
+            e.consume();
+            return true;
+        }
+        if (MenuSelectionManager.defaultManager().getSelectedPath().length > 0) return false;
+        Component focus = e.getComponent();
+        if (focus == null || !countingEnabled()) return false;
+        // ImageJ registers its shortcuts on both the image window and the canvas.
+        if (focus != current.image.getCanvas() && focus != current.image.getWindow()
+                && !(SwingUtilities.isDescendingFrom(focus, this)
                 && (focus == categories || focus instanceof JButton || focus == edit))) {
             return false;
         }
+        Category c = current.active();
+        boolean canStartEdit = edit.isSelected() && current.selected != 0
+                && c != null && c.type() != Category.Type.PLAIN;
+        if (NumericKeys.dispatch(e, pending != null, canStartEdit, this::appendDigit)) return true;
+        if (e.getID() != KeyEvent.KEY_PRESSED) return false;
         int key = e.getKeyCode();
         if (e.isControlDown() || e.isMetaDown()) {
             if (key != KeyEvent.VK_Z && key != KeyEvent.VK_Y) return false;
@@ -496,7 +797,6 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
             refresh();
             return true;
         }
-        Category c = current.active();
         if (c == null) return false;
         if (pending == null && (key == KeyEvent.VK_UP || key == KeyEvent.VK_DOWN)) {
             var list = current.store.categories();
@@ -517,8 +817,7 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
             if (!digits.isEmpty()) digits = digits.substring(0, digits.length() - 1);
             preview();
         } else if (key == KeyEvent.VK_BACK_SPACE) {
-            current.apply(null);
-            refresh();
+            clearTag();
         } else if (key == KeyEvent.VK_ENTER) {
             if (pending != null) commit();
             else {
@@ -528,11 +827,7 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
         } else if (c.type() == Category.Type.PLAIN && key == KeyEvent.VK_SPACE) {
             current.apply(current.assignment(current.selected, c) == null ? 1 : null);
             refresh();
-        } else if (c.type() != Category.Type.PLAIN && ch >= '0' && ch <= '9') {
-            if (pending == null) beginEdit();
-            if (digits.length() < 11) digits += ch;
-            preview();
-        } else if (c.type() != Category.Type.PLAIN && (ch == '+' || ch == '-' || ch == '=')) {
+        } else if (adjustable(c) && (ch == '+' || ch == '-' || ch == '=')) {
             increment(ch == '-' ? -1 : 1);
         } else return false;
         return true;

@@ -6,7 +6,7 @@ Discussion draft. This describes proposed behavior, not features available in th
 
 - Use one control panel to annotate several open ImageJ images or Z-stacks without ending the session when switching files.
 - Treat each image as independent. Users assemble corresponding images in ImageJ before annotation. The plugin does not register or link separate images, synchronize their views or propagate markers between them. Editing or deleting a marker in one image leaves every other image unchanged.
-- Keep multidimensional markers. Allow plain marks, integer counts and ordinal ratings on the same object.
+- Keep multidimensional markers. Allow plain marks, integer counts, ordinal ratings and categorical choices on the same object.
 - Mark a nucleus once and store its puncta count on that marker. Recording seven puncta should require only one marker.
 
 ## Workspace decisions
@@ -34,6 +34,7 @@ A marker represents one item at a location in an image. Categories form a flat s
 | Plain | Membership in a category | Nucleus, GFP+ and RFP+ can all apply together |
 | Integer | One whole number for that category | Puncta = 7 |
 | Ordinal | One level from an ordered list | Intensity = Low, Medium or High |
+| Categorical | One choice from a set of mutually exclusive labels | Stage = Pachytene, Diplotene or Diakinesis |
 
 Users can introduce a category at any time. Existing markers remain unchanged until the user assigns it. Users can add, change or remove individual assignments without losing other observations. An omitted category may be irrelevant to that item. An explicit puncta count of zero is distinct from an absent count.
 
@@ -71,6 +72,7 @@ Show the selected marker's assignment beside the category name and keep image-wi
 - **Plain:** Space toggles the active tag and stays on the marker. Enter assigns the tag and advances. If already assigned, Enter keeps the tag and advances. Right skips without changing assignments.
 - **Integer:** Type directly to assign or replace a value. Enter saves and advances in Edit mode. Zero is a valid assignment.
 - **Ordinal:** Show the numbered levels while the category is active. Type a level number or cycle with + and −. Enter confirms and advances.
+- **Categorical** uses a persistent choice for repeated placement. In Edit, show the current assignment and let the user apply the selected choice or type its number. Each choice has its own color and count.
 - **Clear:** A dedicated command removes only the active assignment. The marker and other assignments survive.
 
 Proposed layout for the ordinal reference directly below the active row. Highlight the pending choice and keep the reference visible in compact mode. The example level names are user-defined.
@@ -98,7 +100,7 @@ In Edit mode, clicking empty space must never place a marker. Removing even the 
 - Filter by whether a chosen category is assigned or absent. For plain categories, test membership. For integer and ordinal categories, test whether a value exists. Zero counts as assigned.
 - Leave interpretation to the user. An absent tag carries no implied result or review status.
 - Keep the selection on the current marker during ordinary edits. Support keyboard navigation and editing. For integer categories, typing a number and pressing Enter explicitly saves the value and advances to the next matching marker.
-- Shift + drag repositions a marker while preserving its ID, creation order and assignments.
+- In Edit, Shift shows a pointing hand over a movable marker. Shift-drag previews the marker and brackets with a move cursor, preserving the grab offset. Release to commit one undoable move on the same Z plane. A right-button press, Escape or release outside the image cancels the move. Preserve marker ID, creation order and assignments.
 - At the final matching marker, commit any confirmed edit and stay on that marker. Show a subtle end-of-list message in the status line. Never wrap to the first marker.
 
 ### Undo and redo
@@ -147,7 +149,7 @@ For example, with a radius of 2 and a marker on slice 10, slices 8 through 12 sh
 
 - Users can reorder categories in the panel. Read the visible categories in panel order from the center out. The first occupies the center and each additional category contributes one ring. Keep these positions consistent across markers, including when a marker lacks an assignment.
 - Use a small button on each category row. An open eye means visible and a crossed-out eye means hidden. Hiding a category closes the gap between the remaining rings. Restoring it returns it to its place in the order. Visibility and reordering leave stored assignments and counts unchanged.
-- Draw unassigned categories in black. Use the category color for every assigned value, including integer zero. A future option could use gradients for integer and ordinal values.
+- Draw unassigned categories in black. Use editable choice colors for categorical assignments. Integer and ordinal categories use a single color by default. Optional two-color gradients use fixed display limits for integers and equally spaced steps in level order for ordinals. Clamp only the displayed color and preserve every recorded value, including zero.
 - Changing Z affects the center fill. Keep the category rings consistent across visible slices. Other rendering strategies can be considered later.
 
 ### Display check
@@ -156,7 +158,7 @@ With Nucleus, GFP+ and RFP+ visible in that order, a marker has a 5 px center an
 
 ### Inspection and visibility
 
-- Leave text labels off by default. Right-click a marker for a tooltip with its ID, original Z slice, category names, integer values and ordinal levels.
+- Leave text labels off by default. Right-click a marker in either mode to inspect its ID, original Z slice and assigned categories, including hidden ones. Show each assignment with the marker color and its exact integer, level, choice or plain membership. Preserve the selection and let Escape or an outside click dismiss the tooltip.
 - Let users hide filtered-out markers, dim them or leave them visible while restricting navigation to matches.
 - Hold a shortcut to hide all plugin annotations temporarily. Release it to restore the current view, respecting filters and Z visibility. Preserve other ImageJ overlays.
 
@@ -198,8 +200,14 @@ Save a named template, restart ImageJ and initialize an image. Verify the catego
 - Load only on request through **Load annotations** or by dropping an annotation file onto the plugin. Initialization does not search for or open annotation files.
 - Write periodic recovery copies separately from the primary file. Only an explicit save updates the primary file. Let users choose whether to restore a recovery copy.
 - When closing an image with unsaved annotations, offer **Save**, **Discard** and **Cancel**. A failed or cancelled save must leave the work available.
-- Preserve the image filename and dimensions (X, Y, Z, C, T), plugin and format versions, category definitions including ordinal levels, colors, order and visibility, integer XYZ coordinates, marker creation order and assignments.
-- Omit image pixels, spatial calibration, timestamps, selection, navigation filters and additional metadata. Legacy file import is outside the initial scope.
+- Preserve the image filename and dimensions (X, Y, Z, C, T), plugin and format versions, category definitions including ordinal levels, categorical choices and colors, order and visibility, integer XYZ coordinates, marker creation order and assignments.
+- Omit image pixels, spatial calibration, timestamps, selection, navigation filters and additional metadata.
+
+Gradient-enabled categories save the endpoint RGB values in `gradientLow` and `gradientHigh`. Integer categories also save the fixed display limits in `gradientMin` and `gradientMax`.
+
+### Legacy Cell Counter X import
+
+Only the legacy XML preview allows several source types to map to one new destination category. Keep separate plain categories by default. A user can explicitly map a group to categorical choices, integer values inferred from names and reviewed by the user, or ordered levels. Preserve each XML marker separately, including coincident observations. Allow importing just the resulting definitions alongside existing categories. The mapping ends when the import finishes. Normal category management has no join or split command.
 
 ### Native annotation format
 
@@ -254,7 +262,7 @@ level3=High
 3=310,92,5,nucleus
 ```
 
-Marker keys run consecutively from 1 in creation order. Values start with X, Y and Z, followed by assigned categories only. Plain tags stand alone. Integer values and ordinal level IDs follow a colon. Marker 2 has an explicit zero and marker 3 has no Puncta assignment. Read keys in numeric order so that 10 follows 9 even if the INI reader reorders keys.
+Marker keys run consecutively from 1 in creation order. Values start with X, Y and Z, followed by assigned categories only. Plain tags stand alone. Integer values, ordinal level IDs and categorical choice IDs follow a colon. A categorical definition pairs each `levelN` label with a `colorN` RGB value. Marker 2 has an explicit zero and marker 3 has no Puncta assignment. Read keys in numeric order so that 10 follows 9 even if the INI reader reorders keys.
 
 Use stable, unique category IDs with a restricted alphabet and reserve section names used by the format. Display names can change independently. Marker rows need a small parser because INI treats them as strings. Define escaping and coordinate conventions before implementation.
 
