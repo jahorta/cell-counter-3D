@@ -46,7 +46,8 @@ public record Category(String id, String name, Type type, Color color, boolean v
         if (gradient != null && type != Type.INTEGER && type != Type.ORDINAL) {
             throw new IllegalArgumentException("Only integer and ordinal categories support gradients.");
         }
-        if (!id.matches("[a-zA-Z0-9_-]+") || name.isBlank() || name.contains("\n") || name.contains("\r")) {
+        if (!id.matches("[a-zA-Z0-9_-]+") || id.matches("file|image|markers|categories")
+                || name.isBlank() || name.contains("\n") || name.contains("\r")) {
             throw new IllegalArgumentException("Invalid category ID or name");
         }
         levels = List.copyOf(levels);

@@ -30,7 +30,11 @@ the ImageJ API. JUnit is used only in tests.
 2. Click **+ Category** to create a plain tag with an automatic color. Type a name such as Nucleus and press Enter, or press Escape to keep the default name. Open the row gear to choose Integer, Ordinal or Categorical before placing markers. Enter ordinal levels one per line or use **+ Add choice** for categorical values.
 3. Select a category row and click the initialized image with a selection tool such as Rectangle. Plain tags and the selected categorical choice place immediately. For integers and ordinals, type a value beside the marker and press Enter or click again to confirm the original location. Escape cancels pending input. Alt-click removes a marker in Add / Remove.
 4. Switch to **Edit**. Click a marker or use Previous and Next to review markers in creation order. Filter by assignment or by a specific categorical choice to restrict navigation. The filter leaves the drawing unchanged.
-5. Use **Save** for the selected image. This writes a UTF-8 `.cc3dini` file with the original image name and every live marker, even when filtered. **Reopening native .cc3dini files and automatic recovery are not yet available.** A closed image with unsaved edits remains listed so its annotations can still be saved.
+5. Use **Save** for the selected image. This writes a UTF-8 `.cc3dini` file with the original image name and every live marker, even when filtered. **Save** updates the file chosen for that image. **File → Save annotations as** chooses a new destination.
+
+## Resume counting
+
+Initialize the matching image, then choose **File → Load annotations** or drop one `.cc3dini` file onto the panel. The reader validates all five image dimensions, category definitions, marker rows and assignments before asking to replace this image’s annotations and undo history. Check the image name and ID in the prompt. Loading a different image’s file with matching dimensions requires care. Use **Save annotations as** to keep the loaded file unchanged.
 
 ## Import Cell Counter X XML
 

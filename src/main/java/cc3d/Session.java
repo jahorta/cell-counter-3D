@@ -8,6 +8,7 @@ import ij.ImagePlus;
 import ij.gui.Overlay;
 
 import java.awt.Color;
+import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.HashSet;
 import java.util.HashMap;
@@ -27,6 +28,7 @@ final class Session {
     String category;
     int selected;
     boolean dirty;
+    Path annotationPath;
     String filter;
     boolean assigned = true;
     Integer filterChoice;
@@ -102,6 +104,22 @@ final class Session {
         return store.categories().stream().filter(c -> c.id().equals(category)).findFirst().orElse(null);
     }
 
+    void replace(MarkerStore replacement, Path path) {
+        store = replacement;
+        layer.replaceStore(store);
+        undo.clear();
+        redo.clear();
+        choices.clear();
+        selected = 0;
+        filter = null;
+        filterChoice = null;
+        assigned = true;
+        category = null;
+        activate(null);
+        annotationPath = path;
+        dirty = path == null;
+    }
+
     // A complete import is staged separately, so the live overlay never sees a partial file.
     void install(LegacyImport.Result result, boolean categoriesOnly) {
         if (categoriesOnly) {
@@ -118,15 +136,7 @@ final class Session {
             }
             result.store().categories().forEach(store::addCategory);
         } else {
-            store = result.store();
-            layer.replaceStore(store);
-            undo.clear();
-            redo.clear();
-            choices.clear();
-            selected = 0;
-            filter = null;
-            filterChoice = null;
-            assigned = true;
+            replace(result.store(), null);
         }
         category = result.active();
         if (result.choice() != null) choose(result.choice());

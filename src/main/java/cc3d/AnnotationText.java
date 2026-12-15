@@ -11,9 +11,13 @@ final class AnnotationText {
     private AnnotationText() {}
 
     static void save(Path path, Session session) throws IOException {
+        write(path, snapshot(session));
+    }
+
+    static void write(Path path, String text) throws IOException {
         Path temp = Files.createTempFile(path.toAbsolutePath().getParent(), ".cc3d-", ".tmp");
         try {
-            Files.writeString(temp, snapshot(session));
+            Files.writeString(temp, text);
             try {
                 Files.move(temp, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
             } catch (java.nio.file.AtomicMoveNotSupportedException unavailable) {

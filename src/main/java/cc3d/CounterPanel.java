@@ -7,7 +7,9 @@ import ij.WindowManager;
 import ij.gui.ImageCanvas;
 
 import javax.swing.*;
+import javax.swing.filechooser.FileNameExtensionFilter;
 import java.awt.*;
+import java.awt.datatransfer.DataFlavor;
 import java.awt.event.*;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -59,6 +61,8 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
     private final JCheckBox top = new JCheckBox("On top");
     private final JMenuItem properties = item("Properties\u2026", categories::properties);
     private final JMenuItem rename = item("Rename", categories::rename);
+    private final JMenuItem load = item("Load annotations\u2026", () -> load(current, null));
+    private final JMenuItem saveAs = item("Save annotations as\u2026", () -> saveAs(current, null));
     private final JMenuItem importAnnotations = item("Import Cell Counter X XML\u2026", () -> importLegacy(false));
     private final JMenuItem importDefinitions = item("Import categories from XML\u2026", () -> importLegacy(true));
     private Color bracket = Color.WHITE;
@@ -118,6 +122,25 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
         // Fiji's FlatLaf otherwise embeds the menu in the narrow window title.
         getRootPane().putClientProperty("JRootPane.menuBarEmbedded", false);
         setJMenuBar(menuBar());
+        setTransferHandler(new TransferHandler() {
+            @Override public boolean canImport(TransferSupport support) {
+                return load.isEnabled() && support.isDataFlavorSupported(DataFlavor.javaFileListFlavor);
+            }
+
+            @Override public boolean importData(TransferSupport support) {
+                if (!canImport(support)) return false;
+                try {
+                    var files = (List<?>) support.getTransferable().getTransferData(DataFlavor.javaFileListFlavor);
+                    if (files.size() != 1 || !(files.getFirst() instanceof java.io.File file)) return false;
+                    Session target = current;
+                    SwingUtilities.invokeLater(() -> load(target, file.toPath()));
+                    return true;
+                } catch (IOException | java.awt.datatransfer.UnsupportedFlavorException ex) {
+                    status.setText("Could not read the dropped file");
+                    return false;
+                }
+            }
+        });
         controls.setLayout(new BoxLayout(controls, BoxLayout.Y_AXIS));
         controls.add(row(button("Initialize", this::initialize), save));
         controls.add(Box.createVerticalStrut(3));
@@ -245,8 +268,10 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
         var bar = new JMenuBar();
         var file = bar.add(new JMenu("File"));
         file.add(item("Initialize image", this::initialize));
+        file.add(load);
         file.add(importAnnotations);
-        file.add(linkedItem("Save annotations\u2026", save));
+        file.add(linkedItem("Save annotations", save));
+        file.add(saveAs);
         file.addSeparator();
         file.add(item("Close panel", () -> dispatchEvent(new WindowEvent(this, WindowEvent.WINDOW_CLOSING))));
 
@@ -467,7 +492,9 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
             images.setSelectedItem(current);
             categories.update(current, edit.isSelected());
             save.setEnabled(current != null);
+            saveAs.setEnabled(save.isEnabled());
             importAnnotations.setEnabled(current != null && current.image.getWindow() != null);
+            load.setEnabled(importAnnotations.isEnabled());
             importDefinitions.setEnabled(importAnnotations.isEnabled());
             addCategory.setEnabled(current != null);
             properties.setEnabled(current != null && current.active() != null);
@@ -596,29 +623,88 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
                 + (categoriesOnly ? "" : " and " + result.store().size() + " markers"));
     }
 
+    private boolean validTarget(Session target) {
+        return target != null && current == target && target.image.getWindow() != null
+                && Arrays.equals(target.dimensions, target.image.getDimensions());
+    }
+
+    private void load(Session target, Path dropped) {
+        if (!validTarget(target) || !categories.finishRename(true)) return;
+        if (pending != null) {
+            JOptionPane.showMessageDialog(this, "Confirm or cancel the pending value before loading.");
+            return;
+        }
+        if (dropped == null) {
+            var chooser = new JFileChooser();
+            chooser.setFileFilter(new FileNameExtensionFilter("Cell Counter 3D annotations", "cc3dini"));
+            if (chooser.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) return;
+            dropped = chooser.getSelectedFile().toPath();
+        }
+        Path path = dropped.toAbsolutePath().normalize();
+        var data = FileTask.run(this, "Load annotations",
+                () -> NativeFile.read(Files.readString(path), target.dimensions));
+        if (data == null || !validTarget(target)) return;
+        String message = "Load " + data.store().size() + " markers from " + path.getFileName() + " into "
+                + target.title + " [" + target.image.getID() + "]?";
+        if (!data.image().equals(target.title)) message += "\nImage name differs. The file refers to " + data.image() + ".";
+        message += "\nThis replaces all categories, markers and undo history for this image.";
+        if (target.dirty) {
+            int answer = JOptionPane.showOptionDialog(this, message + "\nSave unsaved changes separately first?",
+                    "Load annotations", JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null,
+                    new String[]{"Save copy first", "Replace", "Cancel"}, "Cancel");
+            if (answer != 1 && (answer != 0 || !saveAs(target, path))) return;
+        } else if (JOptionPane.showConfirmDialog(this, message, "Load annotations",
+                JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) return;
+        if (!validTarget(target)) return;
+        cancelInput();
+        target.replace(data.store(), path);
+        if (edit.isSelected() && target.step(true)) center();
+        refresh();
+        status.setText("Loaded " + path.getFileName());
+    }
+
     private boolean save(Session s) {
+        if (s == null || s.annotationPath == null) return saveAs(s, null);
+        return readyToSave(s) && write(s, s.annotationPath);
+    }
+
+    private boolean readyToSave(Session s) {
         if (s == null || !categories.finishRename(true)) return false;
         if (s == current && pending != null) {
             JOptionPane.showMessageDialog(this, "Confirm or cancel the pending value before saving.");
             return false;
         }
+        return true;
+    }
+
+    private boolean saveAs(Session s, Path protectedFile) {
+        if (!readyToSave(s)) return false;
         var chooser = new JFileChooser();
-        chooser.setSelectedFile(new java.io.File(s.title + ".cc3dini"));
+        chooser.setSelectedFile(s.annotationPath == null ? new java.io.File(s.title + ".cc3dini") : s.annotationPath.toFile());
         if (chooser.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) return false;
-        Path path = chooser.getSelectedFile().toPath();
-        if (!path.toString().endsWith(".cc3dini")) path = Path.of(path + ".cc3dini");
-        if (Files.exists(path) && JOptionPane.showConfirmDialog(this, "Replace " + path + "?",
-                "Save annotations", JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) return false;
-        try {
-            AnnotationText.save(path, s);
-            s.dirty = false;
-            refresh();
-            status.setText("Saved " + path.getFileName());
-            return true;
-        } catch (IOException error) {
-            JOptionPane.showMessageDialog(this, error.getMessage(), "Save failed", JOptionPane.ERROR_MESSAGE);
+        Path path = chooser.getSelectedFile().toPath().toAbsolutePath().normalize();
+        if (!path.toString().toLowerCase(java.util.Locale.ROOT).endsWith(".cc3dini")) path = Path.of(path + ".cc3dini");
+        if (path.equals(protectedFile)) {
+            JOptionPane.showMessageDialog(this, "Choose a different file to preserve the annotations being loaded.");
             return false;
         }
+        if (Files.exists(path) && JOptionPane.showConfirmDialog(this, "Replace " + path + "?",
+                "Save annotations", JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) return false;
+        return write(s, path);
+    }
+
+    private boolean write(Session s, Path path) {
+        String snapshot = AnnotationText.snapshot(s);
+        Boolean success = FileTask.run(this, "Save annotations", () -> {
+            AnnotationText.write(path, snapshot);
+            return true;
+        });
+        if (success == null) return false;
+        s.annotationPath = path;
+        s.dirty = false;
+        refresh();
+        status.setText("Saved " + path.getFileName());
+        return true;
     }
 
     private void press(Session s, MouseEvent event) {
