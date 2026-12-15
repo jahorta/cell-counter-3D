@@ -79,6 +79,8 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
     private final JMenuItem importDefinitions = item("Import categories from XML\u2026", () -> importLegacy(true));
     private final Templates templates = new Templates(this, Path.of(Prefs.getPrefsDir(), "CellCounter3D", "templates"));
     private final JMenu templateMenu = new JMenu("Templates");
+    private final JMenuItem combinations = item("Combinations...", this::showCombinations);
+    private CountsDialog countsDialog;
     private final JMenuItem fromFile = item("Load categories from annotations\u2026",
             () -> template(Templates.Action.FROM_ANNOTATIONS));
     private Color bracket = Color.WHITE;
@@ -350,9 +352,11 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
         category.add(templateMenu);
         category.add(fromFile);
         category.add(importDefinitions);
+        var counts = bar.add(new JMenu("Counts"));
+        counts.add(combinations);
 
         // FlatLaf reserves an icon column even in text-only menus. Settings uses it for checkmarks.
-        for (JMenu menu : List.of(file, category, templateMenu)) {
+        for (JMenu menu : List.of(file, category, templateMenu, counts)) {
             for (Component entry : menu.getMenuComponents()) {
                 if (entry instanceof JMenuItem item) {
                     item.putClientProperty("FlatLaf.style", "minimumIconSize: 0,16");
@@ -450,6 +454,14 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
         return p;
     }
 
+    private void showCombinations() {
+        if (current == null) return;
+        if (countsDialog == null) countsDialog = new CountsDialog(this, this::refresh);
+        countsDialog.updateSession(current);
+        countsDialog.setVisible(true);
+        countsDialog.toFront();
+    }
+
     private void initialize() {
         ImagePlus image = WindowManager.getCurrentImage();
         if (image == null || image.getWindow() == null) {
@@ -464,7 +476,7 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
                 return;
             }
         }
-        Session s = new Session(image, current == null ? List.of() : current.store.categories());
+        Session s = new Session(image, current);
         sessions.add(s);
         attachInput(s);
         activate(s);
@@ -577,6 +589,8 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
             images.setModel(new DefaultComboBoxModel<>(sessions.toArray(Session[]::new)));
             images.setSelectedItem(current);
             categories.update(current, edit.isSelected());
+            combinations.setEnabled(current != null);
+            if (countsDialog != null) countsDialog.updateSession(countsDialog.isVisible() ? current : null);
             save.setEnabled(current != null);
             saveAs.setEnabled(save.isEnabled());
             importAnnotations.setEnabled(current != null && current.image.getWindow() != null);

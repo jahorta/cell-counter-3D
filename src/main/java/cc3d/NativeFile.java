@@ -2,6 +2,7 @@ package cc3d;
 
 import cc3d.model.Category;
 import cc3d.model.Category.Type;
+import cc3d.model.Combinations.*;
 import cc3d.model.MarkerStore;
 
 import java.awt.Color;
@@ -10,6 +11,7 @@ import java.util.*;
 /** Parse a complete version-1 file into detached data before touching any live session. */
 final class NativeFile {
     record Annotations(String image, MarkerStore store) {}
+    record Template(List<Category> categories, Settings settings) {}
 
     private final Map<String, Map<String, String>> sections = new LinkedHashMap<>();
 
@@ -108,14 +110,46 @@ final class NativeFile {
     }
 
     static List<Category> categoriesOnly(String text) {
+        return template(text).categories();
+    }
+
+    private Settings combinations() {
+        if (!sections.containsKey("combination.settings")) return Settings.EMPTY;
+        var fields = section("combination.settings");
+        String split = required(fields, "split");
+        int count = Integer.parseInt(required(fields, "rules"));
+        checkEmpty(fields);
+        if (count < 0 || count > sections.size()) throw new IllegalArgumentException("Invalid rule count.");
+        var rules = new ArrayList<Rule>();
+        for (int i = 1; i <= count; i++) {
+            var rule = section("combination." + i);
+            String name = required(rule, "name");
+            var tests = new LinkedHashMap<String, Condition>();
+            rule.forEach((key, value) -> {
+                String[] parts = value.split(",", -1);
+                if (!key.startsWith("on.") || parts.length > 3) {
+                    throw new IllegalArgumentException("Invalid condition in " + name);
+                }
+                tests.put(key.substring(3), new Condition(Op.valueOf(parts[0]),
+                        parts.length > 1 ? Integer.valueOf(parts[1]) : null,
+                        parts.length > 2 ? Integer.valueOf(parts[2]) : null));
+            });
+            rules.add(new Rule(name, tests));
+        }
+        return new Settings(split.isEmpty() ? Set.of() : Set.of(split.split(",", -1)), rules);
+    }
+
+    static Template template(String text) {
         var file = new NativeFile(text);
         if (file.sections.containsKey("image") || file.sections.containsKey("markers")) {
             file.section("image");
             file.section("markers");
         }
         var categories = file.definitions();
+        var settings = file.combinations();
+        settings.validate(categories);
         checkEmpty(file.sections);
-        return categories;
+        return new Template(categories, settings);
     }
 
     static Annotations read(String text, int[] dimensions) {

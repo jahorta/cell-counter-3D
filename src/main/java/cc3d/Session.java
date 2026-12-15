@@ -1,6 +1,7 @@
 package cc3d;
 
 import cc3d.model.Category;
+import cc3d.model.Combinations.Settings;
 import cc3d.model.MarkerStore;
 import cc3d.model.MarkerStore.Marker;
 import cc3d.render.MarkerLayer;
@@ -34,7 +35,9 @@ final class Session {
     boolean assigned = true;
     Integer filterChoice;
     private final HashMap<String, Integer> choices = new HashMap<>();
-    private record Change(Runnable undo, Runnable redo) {}
+    private Settings combinations = Settings.EMPTY;
+    private long version;
+    private record Change(Runnable undo, Runnable redo, boolean annotations) {}
     private final ArrayDeque<Change> undo = new ArrayDeque<>();
     private final ArrayDeque<Change> redo = new ArrayDeque<>();
 
@@ -47,6 +50,24 @@ final class Session {
         layer = MarkerLayer.attach(image, store);
         markImageTitle();
         activate(null);
+    }
+
+    Session(ImagePlus image, Session source) {
+        this(image, source == null ? List.of() : source.store.categories());
+        if (source != null) combinations = source.combinations;
+    }
+
+    Settings combinations() { return combinations; }
+    long version() { return version; }
+
+    void setCombinations(Settings settings) {
+        if (settings.equals(combinations)) return;
+        settings.validate(store.categories());
+        var before = combinations;
+        combinations = settings;
+        version++;
+        undo.push(new Change(() -> combinations = before, () -> combinations = settings, false));
+        redo.clear();
     }
 
     void markImageTitle() {
@@ -106,10 +127,10 @@ final class Session {
     }
 
     private record CategoryState(String active, String filter, boolean assigned, Integer filterChoice,
-                                 Map<String, Integer> choices) {}
+                                 Map<String, Integer> choices, Settings combinations) {}
 
     private CategoryState categoryState() {
-        return new CategoryState(category, filter, assigned, filterChoice, Map.copyOf(choices));
+        return new CategoryState(category, filter, assigned, filterChoice, Map.copyOf(choices), combinations);
     }
 
     private void restoreCategories(Runnable restore, CategoryState state) {
@@ -120,13 +141,14 @@ final class Session {
         filterChoice = state.filterChoice;
         choices.clear();
         choices.putAll(state.choices);
+        combinations = state.combinations;
     }
 
     private void editCategories(Runnable operation, String preferred) {
-        editCategories(operation, preferred, null);
+        editCategories(operation, preferred, null, null);
     }
 
-    private void editCategories(Runnable operation, String preferred, Integer choice) {
+    private void editCategories(Runnable operation, String preferred, Integer choice, Settings settings) {
         var before = categoryState();
         var previous = List.copyOf(store.categories());
         var change = store.editCategories(operation);
@@ -143,6 +165,7 @@ final class Session {
             assigned = true;
         }
         if (choice != null) choose(choice);
+        combinations = settings == null ? combinations.compatible(previous, store.categories()) : settings;
         var after = categoryState();
         record(() -> restoreCategories(change.undo(), before), () -> restoreCategories(change.redo(), after));
     }
@@ -153,16 +176,30 @@ final class Session {
     }
 
     void applyCategories(List<Category> incoming, boolean replace) {
-        applyCategories(incoming, replace, incoming.isEmpty() ? null : incoming.getFirst().id(), null);
+        applyTemplate(incoming, replace, null);
     }
 
-    private void applyCategories(List<Category> incoming, boolean replace, String preferred, Integer choice) {
+    void applyTemplate(List<Category> incoming, boolean replace, Settings settings) {
+        applyCategories(incoming, replace, incoming.isEmpty() ? null : incoming.getFirst().id(), null, settings);
+    }
+
+    private void applyCategories(List<Category> incoming, boolean replace, String preferred, Integer choice,
+                                 Settings settings) {
         var names = new HashSet<String>();
         if (!replace) store.categories().forEach(c -> names.add(c.name()));
         for (Category c : incoming) {
             if (!names.add(c.name())) throw new IllegalArgumentException("Duplicate category " + c.name());
         }
-        if (replace ? store.categories().equals(incoming) : incoming.isEmpty()) return;
+        if (settings != null) {
+            var definitions = new java.util.ArrayList<Category>();
+            if (!replace) definitions.addAll(store.categories());
+            definitions.addAll(incoming);
+            settings.validate(definitions);
+        }
+        if (replace ? store.categories().equals(incoming) : incoming.isEmpty()) {
+            if (settings != null) setCombinations(settings);
+            return;
+        }
         editCategories(() -> {
             var retained = new HashSet<String>();
             if (replace) {
@@ -178,10 +215,12 @@ final class Session {
                 else store.addCategory(c);
                 if (replace) store.moveCategory(c.id(), index++);
             }
-        }, preferred, choice);
+        }, preferred, choice, settings);
     }
 
     void replace(MarkerStore replacement, Path path) {
+        version++;
+        combinations = combinations.compatible(store.categories(), replacement.categories());
         store = replacement;
         layer.replaceStore(store);
         undo.clear();
@@ -200,7 +239,7 @@ final class Session {
     // A complete import is staged separately, so the live overlay never sees a partial file.
     void install(LegacyImport.Result result, boolean categoriesOnly) {
         if (categoriesOnly) {
-            applyCategories(result.store().categories(), false, result.active(), result.choice());
+            applyCategories(result.store().categories(), false, result.active(), result.choice(), null);
             return;
         }
         replace(result.store(), null);
@@ -306,7 +345,8 @@ final class Session {
     }
 
     private void record(Runnable reverse, Runnable repeat) {
-        undo.push(new Change(reverse, repeat));
+        version++;
+        undo.push(new Change(reverse, repeat, true));
         redo.clear();
         dirty = true;
     }
@@ -321,7 +361,8 @@ final class Session {
         if (backwards) change.undo.run();
         else change.redo.run();
         (backwards ? redo : undo).push(change);
-        dirty = true;
+        version++;
+        if (change.annotations) dirty = true;
     }
 
     // Null clears an assignment. Plain membership uses 1 internally.

@@ -182,7 +182,7 @@ The first image starts empty even when saved templates exist. From the empty pan
 | Load categories only | Read definitions from a `.cc3dini` annotation file without importing markers or source image metadata. |
 | Load annotations | Read categories, markers and their assignments for the image. |
 
-Templates preserve names, types, ordinal levels, categorical choices, colors, gradients, order and visibility. They contain no markers. Applying a template gives the image an independent copy. Add saved combination rules with the combination counting phase.
+Templates preserve names, types, ordinal levels, categorical choices, colors, gradients, order, visibility, named combination rules and per-category value grouping. They contain no markers. Applying a template gives the image an independent copy.
 
 ### Applying a configuration to an annotated image
 
@@ -277,6 +277,8 @@ Use stable, unique category IDs with a restricted alphabet and reserve section n
 ### Live counts and combinations
 
 Counting markers that satisfy a combination of categories is a primary feature. A marker contributes to only one exact combination, regardless of how many slices display it. A condition on an absent tag tests assignment only. It carries no biological interpretation.
+
+**Counts → Combinations** shows the active image's observed groups, including single assignments and markers with no assignments. Named rules filter markers before grouping. The table includes hidden categories and ignores review filters. Integer, ordinal and categorical values can each be separated independently. Categorical rules support equality by choice. The table and template settings are implemented. CSV export remains a separate phase.
 
 Show the active image's total marker count and update each category's assigned marker count as annotations change. For example, three markers with Puncta values of 7, 0 and unassigned give a Puncta count of **2**. Changing 7 to 12 leaves that count unchanged. Clearing the zero assignment reduces it to **1**.
 

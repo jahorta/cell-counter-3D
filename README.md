@@ -32,6 +32,16 @@ the ImageJ API. JUnit is used only in tests.
 4. Switch to **Edit**. Click a marker or use Previous and Next to review markers in creation order. Filter by assignment or by a specific categorical choice to restrict navigation. The filter leaves the drawing unchanged.
 5. Use **Save** for the selected image. This writes a UTF-8 `.cc3dini` file with the original image name and every live marker, even when filtered. **Save** updates the file chosen for that image. **File → Save annotations as** chooses a new destination.
 
+## Count combinations
+
+Choose **Counts → Combinations** to open a live table for the active image. Each row shows one exact set of assignments. A marker with A, B and C belongs only to the A+B+C row, while each individual category count still includes it. Blank cells mean unassigned. A row with all category cells blank counts markers with no tags. The table counts each marker once across the entire stack, including hidden categories and markers outside the current review filter.
+
+By default, values are grouped together. Under **Separate by value**, check any integer, ordinal or categorical category to see distinct rows for its values. A recorded zero is always an assignment.
+
+Choose **New** to name a rule. All its conditions must match. For example, set A and B to **Assigned** and leave C on **Ignore** to keep both the A+B and A+B+C rows. Set C to **Unassigned** to exclude the latter. Value comparisons apply before grouping, so a threshold counts only qualifying markers even with the value checkbox off. Ranges include both endpoints. Ordinal comparisons use the defined level order. Categorical comparisons use the selected choice. Choose **All markers** to clear the selection.
+
+Use **Categories → Templates** to save rules and value grouping for later sessions. These settings stay out of annotation and recovery files. New images inherit the active image's settings with its category definitions. Rule and grouping changes support Undo and Redo. Removing a required category removes the whole rule, as does changing the format used by a value condition. Undo restores it.
+
 ## Resume counting
 
 Initialize the matching image, then choose **File → Load annotations** or drop one `.cc3dini` file onto the panel. The reader validates all five image dimensions, category definitions, marker rows and assignments before asking to replace this image’s annotations and undo history. Check the image name and ID in the prompt. Loading a different image’s file with matching dimensions requires care. Use **Save annotations as** to keep the loaded file unchanged.
@@ -55,7 +65,9 @@ To reuse only the definitions, choose **Categories → Import categories from XM
 
 ## Reuse categories
 
-After initializing an image, use **Categories → Templates** to save or load a named template in the ImageJ preferences directory, or exchange a standalone INI file. Templates contain definitions, order, colors, gradients, choices and visibility. They contain no image metadata or markers. The first image still starts empty.
+After initializing an image, use **Categories → Templates** to save or load a named template in the ImageJ preferences directory, or exchange a standalone INI file. Templates contain definitions, order, colors, gradients, choices, visibility, counting rules and value grouping. They contain no image metadata or markers. The first image still starts empty.
+
+When adding a template, skipping an existing category name lets incoming rules use that category if its format matches. Renaming an incoming category keeps its rules attached to the new definition. Duplicate rule names receive numbered suffixes. Replacing a template also replaces counting settings. Older templates start with no rules and group by assignment.
 
 **Categories → Load categories from annotations** reads just the definitions from a native `.cc3dini` file. Image dimensions can differ. **Add** keeps existing categories and lets you rename or skip incoming names that conflict. **Replace** keeps assignments only for matching category IDs with the same type and level definitions. Review the number of affected assignments before accepting. Both operations preserve marker positions and support Undo.
 

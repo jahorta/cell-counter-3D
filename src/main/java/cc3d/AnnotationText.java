@@ -1,6 +1,7 @@
 package cc3d;
 
 import cc3d.model.Category;
+import cc3d.model.Combinations.Settings;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -53,8 +54,30 @@ final class AnnotationText {
     }
 
     static String template(List<Category> categories) {
+        return template(categories, Settings.EMPTY);
+    }
+
+    static String template(List<Category> categories, Settings settings) {
+        settings.validate(categories);
         var out = new StringBuilder(HEADER);
         definitions(out, categories);
+        if (!settings.equals(Settings.EMPTY)) {
+            out.append("\n\n[combination.settings]\nsplit=")
+                    .append(categories.stream().map(Category::id).filter(settings.split()::contains)
+                            .collect(Collectors.joining(",")))
+                    .append("\nrules=").append(settings.rules().size());
+            int number = 0;
+            for (var rule : settings.rules()) {
+                out.append("\n\n[combination.").append(++number).append("]\nname=").append(rule.name());
+                for (var c : categories) {
+                    var test = rule.conditions().get(c.id());
+                    if (test == null) continue;
+                    out.append("\non.").append(c.id()).append('=').append(test.op().name());
+                    if (test.first() != null) out.append(',').append(test.first());
+                    if (test.last() != null) out.append(',').append(test.last());
+                }
+            }
+        }
         return out.append('\n').toString();
     }
 
