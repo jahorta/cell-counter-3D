@@ -81,6 +81,10 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
     private final JMenu templateMenu = new JMenu("Templates");
     private final JMenuItem combinations = item("Combinations...", this::showCombinations);
     private CountsDialog countsDialog;
+    private final CountExport countExport = new CountExport(this);
+    private final JMenuItem exportCounts = item("Image counts (CSV)...", () -> {
+        if (countExport.openImages(current, List.copyOf(sessions))) status.setText("Exported counts");
+    });
     private final JMenuItem fromFile = item("Load categories from annotations\u2026",
             () -> template(Templates.Action.FROM_ANNOTATIONS));
     private Color bracket = Color.WHITE;
@@ -354,9 +358,11 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
         category.add(importDefinitions);
         var counts = bar.add(new JMenu("Counts"));
         counts.add(combinations);
+        var export = bar.add(new JMenu("Export"));
+        export.add(exportCounts);
 
         // FlatLaf reserves an icon column even in text-only menus. Settings uses it for checkmarks.
-        for (JMenu menu : List.of(file, category, templateMenu, counts)) {
+        for (JMenu menu : List.of(file, category, templateMenu, counts, export)) {
             for (Component entry : menu.getMenuComponents()) {
                 if (entry instanceof JMenuItem item) {
                     item.putClientProperty("FlatLaf.style", "minimumIconSize: 0,16");
@@ -590,6 +596,7 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
             images.setSelectedItem(current);
             categories.update(current, edit.isSelected());
             combinations.setEnabled(current != null);
+            exportCounts.setEnabled(current != null && pending == null);
             if (countsDialog != null) countsDialog.updateSession(countsDialog.isVisible() ? current : null);
             save.setEnabled(current != null);
             saveAs.setEnabled(save.isEnabled());

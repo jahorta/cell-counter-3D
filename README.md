@@ -42,6 +42,12 @@ Choose **New** to name a rule. All its conditions must match. For example, set A
 
 Use **Categories → Templates** to save rules and value grouping for later sessions. These settings stay out of annotation and recovery files. New images inherit the active image's settings with its category definitions. Rule and grouping changes support Undo and Redo. Removing a required category removes the whole rule, as does changing the format used by a value condition. Undo restores it.
 
+## Export counts
+
+Choose **Export → Image counts (CSV)** for the active image, a combined table or a separate file per initialized image. Counts include all committed markers across slices and ignore display and review filters. A repeated image title gains its ImageJ ID. Category names match exactly, including spaces and case.
+
+If any selected marker has multiple assignments, choose automatic exact combinations, optional value splits and named rules from the active image or a template. Named columns include the rule name and exact matching group. Only observed groups appear. Each category has an individual column even when unused. A zero means the definition exists but nothing matched. A blank means a required definition or value was unavailable. Ordinal comparisons require the same ordered labels across images.
+
 ## Resume counting
 
 Initialize the matching image, then choose **File → Load annotations** or drop one `.cc3dini` file onto the panel. The reader validates all five image dimensions, category definitions, marker rows and assignments before asking to replace this image’s annotations and undo history. Check the image name and ID in the prompt. Loading a different image’s file with matching dimensions requires care. Use **Save annotations as** to keep the loaded file unchanged.
