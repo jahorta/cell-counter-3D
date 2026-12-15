@@ -170,6 +170,30 @@ public final class MarkerLayer extends Roi {
     }
 
     private void drawMarker(Graphics2D g, int id, int x, int y, boolean filled) {
+        drawRings(g, store, id, x, y, filled);
+        if (id == selected) {
+            int r = CENTER_RADIUS + RING_STEP * store.visibleCategories().size();
+            g.setColor(highlight);
+            for (int dx = -1; dx <= 1; dx += 2) {
+                for (int dy = -1; dy <= 1; dy += 2) {
+                    int cx = x + dx * r;
+                    int cy = y + dy * r;
+                    g.drawLine(cx, cy, cx - 3 * dx, cy);
+                    g.drawLine(cx, cy, cx, cy - 3 * dy);
+                }
+            }
+        }
+    }
+
+    /** Render committed annotations in source pixel coordinates, without editor decorations. */
+    public static void paintPlane(Graphics2D g, MarkerStore store, int z, int radius, boolean all) {
+        g.setStroke(Roi.onePixelWide);
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
+        store.forEachNear(z, all ? Integer.MAX_VALUE : radius, m ->
+                drawRings(g, store, m.id(), m.x(), m.y(), Math.abs(m.z() - z) <= radius));
+    }
+
+    private static void drawRings(Graphics2D g, MarkerStore store, int id, int x, int y, boolean filled) {
         var categories = store.visibleCategories();
         int r = CENTER_RADIUS;
         for (int i = 0; i < categories.size(); i++, r += RING_STEP) {
@@ -183,17 +207,6 @@ public final class MarkerLayer extends Roi {
             // drawOval includes both endpoints, giving diameters of 5, 11, 17, ...
             g.drawOval(x - r, y - r, 2 * r, 2 * r);
             if (i == 0 && filled) g.fillOval(x - r, y - r, 2 * r, 2 * r);
-        }
-        if (id == selected) {
-            g.setColor(highlight);
-            for (int dx = -1; dx <= 1; dx += 2) {
-                for (int dy = -1; dy <= 1; dy += 2) {
-                    int cx = x + dx * r;
-                    int cy = y + dy * r;
-                    g.drawLine(cx, cy, cx - 3 * dx, cy);
-                    g.drawLine(cx, cy, cx, cy - 3 * dy);
-                }
-            }
         }
     }
 }

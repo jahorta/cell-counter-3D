@@ -82,6 +82,7 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
     private final JMenuItem combinations = item("Combinations...", this::showCombinations);
     private CountsDialog countsDialog;
     private final CountExport countExport = new CountExport(this);
+    private final JMenuItem exportImage = item("Annotated TIFF...", this::exportImage);
     private final JMenuItem exportCounts = item("Image counts (CSV)...", () -> {
         if (countExport.openImages(current, List.copyOf(sessions))) status.setText("Exported counts");
     });
@@ -360,6 +361,7 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
         counts.add(combinations);
         var export = bar.add(new JMenu("Export"));
         export.add(exportCounts);
+        export.add(exportImage);
         export.add(item("Count folder (CSV)...", () -> {
             if (CountFolder.open(this, countExport, current)) status.setText("Exported folder counts");
         }));
@@ -461,6 +463,16 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
         JPanel p = new JPanel(new GridLayout(1, 0, 3, 0));
         for (Component component : components) p.add(component);
         return p;
+    }
+
+    private void exportImage() {
+        if (pending != null) {
+            JOptionPane.showMessageDialog(this, "Confirm or cancel the pending value before export.");
+            return;
+        }
+        if (AnnotatedTiff.export(this, current, (int) radius.getValue(), all.isSelected())) {
+            status.setText("Exported annotated TIFF");
+        }
     }
 
     private void showCombinations() {
@@ -600,6 +612,7 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
             categories.update(current, edit.isSelected());
             combinations.setEnabled(current != null);
             exportCounts.setEnabled(current != null && pending == null);
+            exportImage.setEnabled(current != null && current.image.getWindow() != null);
             if (countsDialog != null) countsDialog.updateSession(countsDialog.isVisible() ? current : null);
             save.setEnabled(current != null);
             saveAs.setEnabled(save.isEnabled());

@@ -50,6 +50,10 @@ If any selected marker has multiple assignments, choose automatic exact combinat
 
 **Export → Count folder (CSV)** works without open images. Choose a directory and optionally include subfolders. The preview lists saved `.cc3dini` files, reports malformed files and updates category warnings as you change the selection. The CSV includes relative file paths alongside image titles. Only saved annotations are read. If a selected file changes after preview, scan again.
 
+## Export an annotated image
+
+Choose **Export → Annotated TIFF** to write an RGB copy of the current slice or entire Z-stack, using the current timepoint and channel display. The copy uses the original pixel grid, visible categories, Z radius and All slices setting. It includes committed markers even when hidden temporarily or excluded by review filters. Selection brackets, input previews and unrelated overlays are omitted. The source pixels, current position and overlays are preserved.
+
 ## Resume counting
 
 Initialize the matching image, then choose **File → Load annotations** or drop one `.cc3dini` file onto the panel. The reader validates all five image dimensions, category definitions, marker rows and assignments before asking to replace this image’s annotations and undo history. Check the image name and ID in the prompt. Loading a different image’s file with matching dimensions requires care. Use **Save annotations as** to keep the loaded file unchanged.
