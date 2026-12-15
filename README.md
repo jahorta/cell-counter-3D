@@ -97,6 +97,10 @@ Avoid saving or flattening the source image directly while the counting overlay 
 
 ## Controls
 
+These are the default keys. Choose **Gear → Keyboard shortcuts** to change them or restore defaults. Focus a field and press the desired key combination. Digits remain reserved for numerical input. ImageJ preferences retain the bindings. Mouse gestures and wheel modifiers stay fixed.
+
+Hold **H** to hide all plugin annotations temporarily. Release H or switch windows to restore the previous display, including filters, slice settings and the persistent Hide markers checkbox. Other ImageJ overlays stay visible.
+
 Cell Counter 3D leaves the ImageJ toolbar unchanged. On initialized images, use the built-in selection tools, lines, Arrow, Angle, Point, Multipoint, Wand or Text for counting. The same tools work in both modes. **Add / Remove** places or removes markers and **Edit** selects or moves existing markers.
 
 Hand, Zoom, Eyedropper and custom tools on the right keep their normal functions. Annotation shortcuts and Alt-wheel counting pause while one of those tools is selected. Switch back to a selection tool to resume. Uninitialized images always keep their native controls.

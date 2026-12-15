@@ -3,6 +3,7 @@ package cc3d;
 import cc3d.model.Category;
 import cc3d.model.MarkerStore.Marker;
 import cc3d.render.MarkerLayer.Nonmatches;
+import cc3d.Shortcuts.Action;
 import ij.ImagePlus;
 import ij.Executer;
 import ij.Prefs;
@@ -30,6 +31,9 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
     private final List<Session> sessions = new ArrayList<>();
     private final Map<Session, CanvasInput> inputs = new IdentityHashMap<>();
     private final MarkerTooltip tooltip = new MarkerTooltip();
+    private final Shortcuts shortcuts = new Shortcuts();
+    private int hideKey;
+    private final java.beans.PropertyChangeListener focusChanged = e -> releaseHide();
     private final JComboBox<Session> images = new JComboBox<>();
     private final JToggleButton edit = new JToggleButton("Edit");
     private final JToggleButton add = new JToggleButton("Add / Remove", true);
@@ -256,6 +260,7 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
         add(bottom, BorderLayout.SOUTH);
         restorePreferences();
         KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(this);
+        KeyboardFocusManager.getCurrentKeyboardFocusManager().addPropertyChangeListener("activeWindow", focusChanged);
         Executer.addCommandListener(closeGuard);
         recoveryTimer.start();
         addWindowListener(new WindowAdapter() {
@@ -269,6 +274,7 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
                 recovery.close();
                 tooltip.dismiss();
                 KeyboardFocusManager.getCurrentKeyboardFocusManager().removeKeyEventDispatcher(CounterPanel.this);
+                KeyboardFocusManager.getCurrentKeyboardFocusManager().removePropertyChangeListener("activeWindow", focusChanged);
                 List.copyOf(sessions).forEach(CounterPanel.this::detach);
                 closed.run();
             }
@@ -386,6 +392,7 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
         settings.setIcon(PanelIcons.GEAR);
         settings.setToolTipText("Settings");
         settings.getAccessibleContext().setAccessibleName("Settings");
+        settings.add(item("Keyboard shortcuts...", () -> shortcuts.configure(this)));
         settings.add(item("Selection brackets\u2026", this::chooseBrackets));
         settings.addSeparator();
         settings.add(toggleItem("Compact mode", compact));
@@ -756,7 +763,7 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
             position.setText((i < 0 ? "\u2014" : i + 1) + " / " + matches.size());
             status.setText(current.image.getWindow() == null ? "Image closed \u2022 save annotations" :
                     c == null ? "Create your first category" : edit.isSelected() ?
-                    "Click a marker to edit \u2022 Enter advances" : "Click to add \u2022 Alt-click to remove");
+                    "Click a marker to edit" : "Click to add \u2022 Alt-click to remove");
             if (pending != null) preview();
             draw();
         } finally {
@@ -767,7 +774,7 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
     private void draw() {
         tooltip.dismiss();
         for (Session s : sessions) {
-            s.layer.setVisibility((int) radius.getValue(), all.isSelected(), hidden.isSelected());
+            s.layer.setVisibility((int) radius.getValue(), all.isSelected(), hidden.isSelected() || hideKey != 0);
             s.layer.review(edit.isSelected() && s.filter != null ?
                     Nonmatches.values()[nonmatches.getSelectedIndex()] : Nonmatches.SHOW, s::matches);
             s.layer.select(edit.isSelected() ? s.selected : 0, bracket);
@@ -950,6 +957,7 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
     }
 
     private void press(Session s, MouseEvent event) {
+        if (hideKey != 0) return;
         boolean resuming = suspended.containsKey(s);
         activate(s);
         if (resuming) return;
@@ -1030,7 +1038,7 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
     private void preview() {
         if (current.active().type() == Category.Type.ORDINAL) ordinalReference(current.active());
         current.layer.preview(pending.x(), pending.y(), pending.z(), digits.isEmpty() ? "?" : digits);
-        status.setText(current.active().name() + "  " + digits + "   Enter to confirm \u2022 Esc to cancel");
+        status.setText(current.active().name() + "  " + digits + "   Confirm or cancel value");
         current.image.draw();
     }
 
@@ -1090,13 +1098,25 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
         preview();
     }
 
+    private void releaseHide() {
+        if (hideKey == 0) return;
+        hideKey = 0;
+        draw();
+    }
+
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
+        if (hideKey != 0 && e.getID() == KeyEvent.KEY_RELEASED && e.getKeyCode() == hideKey) {
+            releaseHide();
+            e.consume();
+            return true;
+        }
+        Action action = shortcuts.lookup(e);
         if (e.getKeyCode() == KeyEvent.VK_SHIFT) {
             for (CanvasInput input : inputs.values()) input.shiftChanged(e.getID() == KeyEvent.KEY_PRESSED);
         }
         CanvasInput input = inputs.get(current);
         if (input != null && input.dragging() && e.getID() == KeyEvent.KEY_PRESSED) {
-            if (e.getKeyCode() == KeyEvent.VK_ESCAPE) {
+            if (action == Action.CANCEL) {
                 input.cancelDrag();
                 e.consume();
                 return true;
@@ -1109,7 +1129,7 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
             }
             return false;
         }
-        if (e.getID() == KeyEvent.KEY_PRESSED && tooltip.dismiss() && e.getKeyCode() == KeyEvent.VK_ESCAPE) {
+        if (e.getID() == KeyEvent.KEY_PRESSED && tooltip.dismiss() && action == Action.CANCEL) {
             e.consume();
             return true;
         }
@@ -1126,51 +1146,54 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
         boolean canStartEdit = edit.isSelected() && current.selected != 0
                 && c != null && c.type() != Category.Type.PLAIN;
         if (NumericKeys.dispatch(e, pending != null, canStartEdit, this::appendDigit)) return true;
-        if (e.getID() != KeyEvent.KEY_PRESSED) return false;
-        int key = e.getKeyCode();
-        if (e.isControlDown() || e.isMetaDown()) {
-            if (key != KeyEvent.VK_Z && key != KeyEvent.VK_Y) return false;
-            history(key == KeyEvent.VK_Z && !e.isShiftDown());
+        if (action == null) return false;
+        if (action == Action.HIDE) {
+            if (hideKey == 0) {
+                hideKey = e.getKeyCode();
+                draw();
+            }
             return true;
         }
-        if (e.isAltDown()) return false;
-        if (key == KeyEvent.VK_ESCAPE) {
+        if (action == Action.UNDO || action == Action.REDO) {
+            history(action == Action.UNDO);
+            return true;
+        }
+        if (action == Action.CANCEL) {
             cancelInput();
             refresh();
             return true;
         }
         if (c == null) return false;
-        if (pending == null && (key == KeyEvent.VK_UP || key == KeyEvent.VK_DOWN)) {
+        if (pending == null && (action == Action.UP || action == Action.DOWN)) {
             var list = current.store.categories();
-            int i = list.indexOf(c) + (key == KeyEvent.VK_UP ? -1 : 1);
+            int i = list.indexOf(c) + (action == Action.UP ? -1 : 1);
             if (i >= 0 && i < list.size()) {
                 current.category = list.get(i).id();
                 refresh();
             }
             return true;
         }
-        if (pending == null && edit.isSelected() && (key == KeyEvent.VK_RIGHT || key == KeyEvent.VK_LEFT)) {
-            step(key == KeyEvent.VK_RIGHT);
+        if (pending == null && edit.isSelected() && (action == Action.NEXT || action == Action.PREVIOUS)) {
+            step(action == Action.NEXT);
             return true;
         }
         if (pending == null && (!edit.isSelected() || current.selected == 0)) return false;
-        char ch = e.getKeyChar();
-        if (pending != null && key == KeyEvent.VK_BACK_SPACE) {
+        if (pending != null && action == Action.CLEAR) {
             if (!digits.isEmpty()) digits = digits.substring(0, digits.length() - 1);
             preview();
-        } else if (key == KeyEvent.VK_BACK_SPACE) {
+        } else if (action == Action.CLEAR) {
             clearTag();
-        } else if (key == KeyEvent.VK_ENTER) {
+        } else if (action == Action.CONFIRM) {
             if (pending != null) commit();
             else {
                 if (c.type() == Category.Type.PLAIN) current.apply(1);
                 step(true);
             }
-        } else if (c.type() == Category.Type.PLAIN && key == KeyEvent.VK_SPACE) {
+        } else if (c.type() == Category.Type.PLAIN && action == Action.TOGGLE) {
             current.apply(current.assignment(current.selected, c) == null ? 1 : null);
             refresh();
-        } else if (adjustable(c) && (ch == '+' || ch == '-' || ch == '=')) {
-            increment(ch == '-' ? -1 : 1);
+        } else if (adjustable(c) && (action == Action.INCREASE || action == Action.DECREASE)) {
+            increment(action == Action.DECREASE ? -1 : 1);
         } else return false;
         return true;
     }
