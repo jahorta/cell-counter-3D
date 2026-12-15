@@ -16,7 +16,6 @@ import java.util.stream.Collectors;
 /** Dialog-local edits. The session only receives a complete, validated definition on OK. */
 final class CategoryProperties extends JPanel {
     private final Category original;
-    private final boolean empty;
     private final JTextField name;
     private final JComboBox<Type> type = new JComboBox<>(Type.values());
     private final ColorButton color;
@@ -36,19 +35,16 @@ final class CategoryProperties extends JPanel {
 
     CategoryProperties(Category original, boolean empty) {
         this.original = original;
-        this.empty = empty;
         setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
         name = new JTextField(original.name(), 26);
         type.setSelectedItem(original.type());
-        type.setEnabled(empty);
         color = new ColorButton(original.color());
         single = section("Marker color", color);
         add(section("Name", name));
         add(section("Type", type));
 
-        ordinal.setText(original.type() == Type.ORDINAL ? original.levels().stream()
+        ordinal.setText(!original.levels().isEmpty() ? original.levels().stream()
                 .map(Level::label).collect(Collectors.joining("\n")) : "Low\nMedium\nHigh");
-        ordinal.setEditable(empty);
         ordinal.getDocument().addDocumentListener(new DocumentListener() {
             public void insertUpdate(DocumentEvent e) { scale.repaint(); }
             public void removeUpdate(DocumentEvent e) { scale.repaint(); }
@@ -63,20 +59,18 @@ final class CategoryProperties extends JPanel {
         var scroll = new JScrollPane(rows);
         scroll.setPreferredSize(new Dimension(400, 178));
         choicePanel.add(scroll);
-        if (original.type() == Type.CATEGORICAL) {
-            for (Level level : original.levels()) addChoice(level.id(), level.label(), level.color());
+        if (!original.levels().isEmpty()) {
+            for (Level level : original.levels()) addChoice(level.id(), level.label(), original.colorFor(level.id()));
         } else addChoice(1, "", original.color());
-        if (empty) {
-            var plus = new JButton("+ Add choice");
-            plus.addActionListener(e -> {
-                var label = addChoice(nextChoiceId, "", Color.getHSBColor(choices.size() * .38f, .85f, 1f));
-                SwingUtilities.invokeLater(() -> {
-                    label.scrollRectToVisible(new Rectangle(label.getSize()));
-                    label.requestFocusInWindow();
-                });
+        var plus = new JButton("+ Add choice");
+        plus.addActionListener(e -> {
+            var label = addChoice(nextChoiceId, "", Color.getHSBColor(choices.size() * .38f, .85f, 1f));
+            SwingUtilities.invokeLater(() -> {
+                label.scrollRectToVisible(new Rectangle(label.getSize()));
+                label.requestFocusInWindow();
             });
-            choicePanel.add(plus, BorderLayout.SOUTH);
-        }
+        });
+        choicePanel.add(plus, BorderLayout.SOUTH);
         add(choicePanel);
 
         Gradient saved = original.gradient();
@@ -107,7 +101,7 @@ final class CategoryProperties extends JPanel {
         add(single);
         add(scale);
         if (!empty) {
-            var note = new JLabel("Assigned markers lock the type and labels. Colors remain editable.");
+            var note = new JLabel("You can review value changes before applying them.");
             note.setAlignmentX(CENTER_ALIGNMENT);
             add(note);
         }
@@ -143,21 +137,18 @@ final class CategoryProperties extends JPanel {
         var row = new JPanel(new BorderLayout(5, 0));
         row.setBorder(BorderFactory.createEmptyBorder(2, 2, 2, 2));
         var label = new JTextField(text, 12);
-        label.setEditable(empty);
         var choice = new Choice(id, label, new ColorButton(initial));
         choices.add(choice);
         row.add(choice.color, BorderLayout.WEST);
         row.add(label);
-        if (empty) {
-            var remove = new JButton("Remove");
-            remove.addActionListener(e -> {
-                choices.remove(choice);
-                rows.remove(row);
-                rows.revalidate();
-                rows.repaint();
-            });
-            row.add(remove, BorderLayout.EAST);
-        }
+        var remove = new JButton("Remove");
+        remove.addActionListener(e -> {
+            choices.remove(choice);
+            rows.remove(row);
+            rows.revalidate();
+            rows.repaint();
+        });
+        row.add(remove, BorderLayout.EAST);
         row.setMaximumSize(new Dimension(Integer.MAX_VALUE, row.getPreferredSize().height));
         rows.add(row);
         rows.revalidate();

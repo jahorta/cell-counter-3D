@@ -29,9 +29,21 @@ final class CategoryList extends JList<Category> {
             @Override public void mousePressed(MouseEvent e) {
                 drag = -1;
                 int i = rowAt(e);
-                if (i < 0 || session == null || !SwingUtilities.isLeftMouseButton(e)) return;
+                if (i < 0 || session == null) return;
                 if (!finishRename(true)) return;
                 Category c = getModel().getElementAt(i);
+                if (e.isPopupTrigger() || SwingUtilities.isRightMouseButton(e)) {
+                    session.category = c.id();
+                    changed.run();
+                    var menu = new JPopupMenu();
+                    menu.add("Rename").addActionListener(a -> rename());
+                    menu.add("Properties\u2026").addActionListener(a -> properties());
+                    menu.add("Duplicate\u2026").addActionListener(a -> duplicate());
+                    menu.add("Delete\u2026").addActionListener(a -> delete());
+                    menu.show(CategoryList.this, e.getX(), e.getY());
+                    return;
+                }
+                if (!SwingUtilities.isLeftMouseButton(e)) return;
                 if (e.getX() < EYE_END) {
                     session.updateCategory(new Category(c.id(), c.name(), c.type(), c.color(),
                             !c.visible(), c.levels(), c.gradient()));
@@ -51,8 +63,7 @@ final class CategoryList extends JList<Category> {
             @Override public void mouseReleased(MouseEvent e) {
                 int to = locationToIndex(e.getPoint());
                 if (drag >= 0 && to >= 0 && drag != to && session != null) {
-                    session.store.moveCategory(session.category, to);
-                    session.dirty = true;
+                    session.moveCategory(to);
                     changed.run();
                 }
                 drag = -1;
@@ -200,6 +211,38 @@ final class CategoryList extends JList<Category> {
         }
     }
 
+    void duplicate() {
+        if (!finishRename(true) || session == null || session.active() == null) return;
+        Session owner = session;
+        Category old = owner.active();
+        var name = new JTextField(old.name() + " copy", 22);
+        var assignments = new JCheckBox("Copy assignments and values (" + owner.store.count(old.id()) + ")");
+        while (JOptionPane.showConfirmDialog(this, new Object[]{"New category name", name, assignments},
+                "Duplicate category", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) == JOptionPane.OK_OPTION) {
+            if (session != owner || owner.active() != old) return;
+            try {
+                owner.duplicateCategory(name.getText(), assignments.isSelected());
+                changed.run();
+                return;
+            } catch (IllegalArgumentException invalid) {
+                JOptionPane.showMessageDialog(this, invalid.getMessage());
+            }
+        }
+    }
+
+    void delete() {
+        if (!finishRename(true) || session == null || session.active() == null) return;
+        Session owner = session;
+        Category old = owner.active();
+        String message = "Delete " + old.name() + " and its " + owner.store.count(old.id())
+                + " assignments?\nAll markers and other categories will be preserved.";
+        if (JOptionPane.showConfirmDialog(this, message, "Delete category",
+                JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) != JOptionPane.OK_OPTION) return;
+        if (session != owner || owner.active() != old) return;
+        owner.deleteCategory();
+        changed.run();
+    }
+
     void properties() {
         if (!finishRename(true) || session == null || session.active() == null) return;
         Session owner = session;
@@ -209,7 +252,13 @@ final class CategoryList extends JList<Category> {
                 JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) == JOptionPane.OK_OPTION) {
             if (session != owner || owner.active() != old) return;
             try {
-                owner.updateCategory(form.definition());
+                Category next = form.definition();
+                if (!old.sameFormat(next) && owner.store.count(old.id()) > 0) {
+                    var mapping = ValueMapping.review(this, owner, old, next);
+                    if (mapping == null) continue;
+                    if (session != owner || owner.active() != old) return;
+                    owner.updateCategory(next, mapping);
+                } else owner.updateCategory(next);
                 changed.run();
                 return;
             } catch (IllegalArgumentException invalid) {

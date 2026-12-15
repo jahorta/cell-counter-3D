@@ -126,6 +126,13 @@ class LegacyImportTest {
         assertThrows(IllegalArgumentException.class, () -> s.install(conflicting.prepare(2, 2, 1, true), true));
         assertEquals(3, s.store.categories().size());
         s.history(true);
+        assertEquals(1, s.store.categories().size());
+        assertEquals(1, s.store.size());
+        s.history(false);
+        assertEquals("Stage", s.active().name());
+        assertEquals(2, s.choice());
+        s.history(true);
+        s.history(true);
         assertEquals(0, s.store.size());
     }
 

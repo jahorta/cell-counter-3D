@@ -87,7 +87,11 @@ class MarkerColorsTest {
         assertTrue(text.contains("level4=Early\ncolor4=00FFFF"));
         assertTrue(text.endsWith("1=2,2,2,n:27,s:4\n"));
         s.history(true);
+        assertEquals(Color.GREEN, s.active().colorFor(4));
+        assertEquals(4, s.assignment(1, stage));
+        s.history(true);
         assertFalse(s.hasActiveAssignment());
+        s.history(false);
         s.history(false);
         assertEquals(4, s.assignment(1, recolored));
         assertEquals(Color.CYAN, s.active().colorFor(4));

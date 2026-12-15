@@ -182,12 +182,12 @@ The first image starts empty even when saved templates exist. From the empty pan
 | Load categories only | Read definitions from a `.cc3dini` annotation file without importing markers or source image metadata. |
 | Load annotations | Read categories, markers and their assignments for the image. |
 
-Templates preserve names, types, ordinal levels, colors, order, visibility and saved combination rules. They contain no markers. Applying a template gives the image an independent copy.
+Templates preserve names, types, ordinal levels, categorical choices, colors, gradients, order and visibility. They contain no markers. Applying a template gives the image an independent copy. Add saved combination rules with the combination counting phase.
 
 ### Applying a configuration to an annotated image
 
-- **Add categories** combines lists by adding incoming definitions alongside existing categories. Keep individual categories and their assignments separate.
-- **Replace categories** substitutes the incoming list. Warn about assignments that could be lost before proceeding.
+- **Add categories** appends incoming definitions alongside existing categories. Offer to rename or skip a conflicting name. Keep individual categories and their assignments separate.
+- **Replace categories** substitutes the incoming list. Preserve assignments for matching stable IDs with compatible types and levels. Warn about assignments that could be lost before proceeding.
 - Users can add, rename, recolor, hide, show, reorder, duplicate or delete categories, edit ordinal levels and change types even when markers have assignments. The plugin does not offer operations to merge or split individual categories.
 
 ### Proposed checks
@@ -383,11 +383,10 @@ Verify that saving with a filter active still writes every live marker, includin
 - What if there is no valid previous category?
 - Should the first click on an inactive image also place a marker?
 
-### 2. Reusable category configurations
+### 2. Reusable category configuration decisions
 
-- If an incoming category has the same name as an existing one, should users rename or skip it?
-- How should users handle existing values when changing a category type?
-- Should duplicating a category also copy its assignments?
+- For each recorded value, review the proposed assignment when changing a populated category’s type or levels. Require explicit entries for missing mappings. Conversion to plain membership requires confirmation.
+- Duplicate only the definition by default. Let the user opt in to copying assignments. Category edits share the marker undo history.
 
 ### 3. Editing and counting controls
 

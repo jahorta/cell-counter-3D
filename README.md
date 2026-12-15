@@ -93,9 +93,13 @@ Hand, Zoom, Eyedropper and custom tools on the right keep their normal functions
 | Assign and advance | Enter, after typing a number for integer or ordinal |
 | Adjust count or ordinal | + / − or Alt-wheel |
 | Clear current assignment in Edit | Backspace outside numeric entry or Clear tag |
-| Undo / redo marker and category format changes | Panel buttons or Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z |
+| Undo / redo marker and category changes | Panel buttons or Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z |
 
-The selected row sets the active category. Beside the color swatch, a dot indicates a plain tag, a number sign indicates an integer, rising bars indicate an ordinal and a diamond indicates a categorical choice. The rightmost number counts all markers assigned to that category. Type, levels and choices can change while no markers are assigned. Creation, renaming, color, visibility and row order remain outside the undo history.
+The selected row sets the active category. Beside the color swatch, a dot indicates a plain tag, a number sign indicates an integer, rising bars indicate an ordinal and a diamond indicates a categorical choice. The rightmost number counts all markers assigned to that category.
+
+Right-click a category row or open **Categories** to rename, duplicate, delete or edit its properties. Duplication creates an independent definition and optionally copies assignments, including recorded zeroes. Deleting a category removes its assignments and keeps every marker. Undo and redo cover these operations, colors, visibility, ordering and format changes.
+
+When changing a populated category’s type, levels or choices, review the conversion for each recorded value. The table shows how many markers use each value. Fill in every blank before confirming. Converting to Plain keeps membership and removes recorded values. Unassigned markers stay unassigned. The conversion affects only the selected category.
 
 For **Categorical**, the picker shows each choice’s number, color, label and count. Choose once to place multiple markers with that value. In **Edit**, select a marker and use **Apply** to change its value, or Alt-click a marker to apply the selected choice directly. Typing a choice number and pressing Enter assigns it and advances.
 

@@ -70,6 +70,8 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
     private final JCheckBox top = new JCheckBox("On top");
     private final JMenuItem properties = item("Properties\u2026", categories::properties);
     private final JMenuItem rename = item("Rename", categories::rename);
+    private final JMenuItem duplicate = item("Duplicate category\u2026", categories::duplicate);
+    private final JMenuItem delete = item("Delete category\u2026", categories::delete);
     private final JMenuItem load = item("Load annotations\u2026", () -> load(current, null));
     private final JMenuItem recover = item("Recover annotations\u2026", () -> findRecovery(current, true));
     private final JMenuItem saveAs = item("Save annotations as\u2026", () -> saveAs(current, null));
@@ -337,6 +339,8 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
         category.add(linkedItem("Add category", addCategory));
         category.add(rename);
         category.add(properties);
+        category.add(duplicate);
+        category.add(delete);
         category.addSeparator();
         templateMenu.add(item("Save named template\u2026", () -> template(Templates.Action.SAVE)));
         templateMenu.add(item("Load named template\u2026", () -> template(Templates.Action.LOAD)));
@@ -584,6 +588,8 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
             addCategory.setEnabled(current != null);
             properties.setEnabled(current != null && current.active() != null);
             rename.setEnabled(properties.isEnabled());
+            duplicate.setEnabled(properties.isEnabled());
+            delete.setEnabled(properties.isEnabled());
             clear.setEnabled(edit.isSelected() && current != null && current.hasActiveAssignment());
             undo.setEnabled(current != null && current.canUndo());
             redo.setEnabled(current != null && current.canRedo());
@@ -926,8 +932,12 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
         } catch (NumberFormatException invalid) {
             return;
         }
-        value += direction;
-        if (c.type() == Category.Type.ORDINAL) value = Math.clamp(value, 1, c.levels().size());
+        if (c.type() == Category.Type.ORDINAL) {
+            int at = -1;
+            for (int i = 0; i < c.levels().size(); i++) if (c.levels().get(i).id() == value) at = i;
+            int next = Math.clamp((long) at + direction, 0, c.levels().size() - 1);
+            value = c.levels().get(next).id();
+        } else value += direction;
         int n = Math.clamp(value, Integer.MIN_VALUE, Integer.MAX_VALUE);
         if (pending != null) {
             digits = String.valueOf(n);

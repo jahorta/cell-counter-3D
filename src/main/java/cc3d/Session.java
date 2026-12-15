@@ -13,6 +13,7 @@ import java.util.ArrayDeque;
 import java.util.HashSet;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 
@@ -105,10 +106,10 @@ final class Session {
     }
 
     private record CategoryState(String active, String filter, boolean assigned, Integer filterChoice,
-                                 java.util.Map<String, Integer> choices) {}
+                                 Map<String, Integer> choices) {}
 
     private CategoryState categoryState() {
-        return new CategoryState(category, filter, assigned, filterChoice, java.util.Map.copyOf(choices));
+        return new CategoryState(category, filter, assigned, filterChoice, Map.copyOf(choices));
     }
 
     private void restoreCategories(Runnable restore, CategoryState state) {
@@ -122,14 +123,26 @@ final class Session {
     }
 
     private void editCategories(Runnable operation, String preferred) {
+        editCategories(operation, preferred, null);
+    }
+
+    private void editCategories(Runnable operation, String preferred, Integer choice) {
         var before = categoryState();
+        var previous = List.copyOf(store.categories());
         var change = store.editCategories(operation);
         activate(preferred);
+        for (var old : previous) {
+            if (store.categories().stream().noneMatch(c -> c.id().equals(old.id()) && c.sameFormat(old))) {
+                choices.remove(old.id());
+                if (old.id().equals(filter)) filterChoice = null;
+            }
+        }
         if (filter != null && store.categories().stream().noneMatch(c -> c.id().equals(filter))) {
             filter = null;
             filterChoice = null;
             assigned = true;
         }
+        if (choice != null) choose(choice);
         var after = categoryState();
         record(() -> restoreCategories(change.undo(), before), () -> restoreCategories(change.redo(), after));
     }
@@ -140,6 +153,10 @@ final class Session {
     }
 
     void applyCategories(List<Category> incoming, boolean replace) {
+        applyCategories(incoming, replace, incoming.isEmpty() ? null : incoming.getFirst().id(), null);
+    }
+
+    private void applyCategories(List<Category> incoming, boolean replace, String preferred, Integer choice) {
         var names = new HashSet<String>();
         if (!replace) store.categories().forEach(c -> names.add(c.name()));
         for (Category c : incoming) {
@@ -161,7 +178,7 @@ final class Session {
                 else store.addCategory(c);
                 if (replace) store.moveCategory(c.id(), index++);
             }
-        }, incoming.isEmpty() ? null : incoming.getFirst().id());
+        }, preferred, choice);
     }
 
     void replace(MarkerStore replacement, Path path) {
@@ -183,21 +200,10 @@ final class Session {
     // A complete import is staged separately, so the live overlay never sees a partial file.
     void install(LegacyImport.Result result, boolean categoriesOnly) {
         if (categoriesOnly) {
-            var names = new HashSet<String>();
-            var ids = new HashSet<String>();
-            for (Category c : store.categories()) {
-                names.add(c.name());
-                ids.add(c.id());
-            }
-            for (Category c : result.store().categories()) {
-                if (!names.add(c.name()) || !ids.add(c.id())) {
-                    throw new IllegalArgumentException("Category already exists: " + c.name());
-                }
-            }
-            result.store().categories().forEach(store::addCategory);
-        } else {
-            replace(result.store(), null);
+            applyCategories(result.store().categories(), false, result.active(), result.choice());
+            return;
         }
+        replace(result.store(), null);
         category = result.active();
         if (result.choice() != null) choose(result.choice());
         dirty = true;
@@ -223,23 +229,58 @@ final class Session {
         int number = 1;
         while (names.contains("Category " + number)) number++;
         Color color = Color.getHSBColor((names.size() * .38f + .5f) % 1, .85f, 1f);
-        category = UUID.randomUUID().toString();
-        store.addCategory(new Category(category, "Category " + number, Category.Type.PLAIN, color));
-        dirty = true;
+        var next = new Category(UUID.randomUUID().toString(), "Category " + number, Category.Type.PLAIN, color);
+        editCategories(() -> store.addCategory(next), next.id());
     }
 
-    void updateCategory(Category next) {
+    void duplicateCategory(String name, boolean copyAssignments) {
+        Category old = active();
+        if (old == null) return;
+        String id = UUID.randomUUID().toString();
+        var copy = new Category(id, name.strip(), old.type(), old.color(), old.visible(), old.levels(), old.gradient());
+        if (store.categories().stream().anyMatch(c -> c.name().equals(copy.name()))) {
+            throw new IllegalArgumentException("That category name is already in use.");
+        }
+        editCategories(() -> {
+            store.addCategory(copy);
+            store.moveCategory(id, store.categories().indexOf(old) + 1);
+            if (copyAssignments) {
+                for (Marker m : store.matching(old.id(), true)) write(m.id(), copy, assignment(m.id(), old));
+            }
+        }, id);
+    }
+
+    void deleteCategory() {
+        String id = category;
+        if (id != null) editCategories(() -> store.removeCategory(id), null);
+    }
+
+    void moveCategory(int to) {
+        if (store.categories().indexOf(active()) != to) {
+            editCategories(() -> store.moveCategory(category, to), category);
+        }
+    }
+
+    void updateCategory(Category next) { updateCategory(next, null); }
+
+    void updateCategory(Category next, Map<Integer, Integer> mapping) {
         Category old = store.categories().stream().filter(c -> c.id().equals(next.id())).findFirst().orElseThrow();
         if (old.equals(next)) return;
         if (store.categories().stream().anyMatch(c -> c != old && c.name().equals(next.name()))) {
             throw new IllegalArgumentException("That category name is already in use.");
         }
-        if (!next.sameFormat(old)) {
-            var change = store.changeEmptyFormat(old.id(), next.type(), next.levels());
-            record(change.undo(), change.redo());
+        if (next.sameFormat(old)) {
+            editCategories(() -> store.updateCategory(next), category);
+            return;
         }
-        store.updateCategory(next);
-        dirty = true;
+        if (mapping == null && store.count(old.id()) != 0) {
+            throw new IllegalStateException("Review the existing assignments before changing the format.");
+        }
+        editCategories(() -> store.convertLiveCategory(next, value -> {
+            Integer replacement = mapping == null ? null : mapping.get(value);
+            if (replacement == null) throw new IllegalArgumentException("Missing mapping for " + value);
+            return replacement;
+        }), category);
     }
 
     boolean hasActiveAssignment() {

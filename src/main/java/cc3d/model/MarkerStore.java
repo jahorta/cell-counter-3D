@@ -269,9 +269,18 @@ public final class MarkerStore {
      * Plain source tags supply 1. Plain destinations preserve membership only.
      */
     public void convertCategory(Category target, IntUnaryOperator convert) {
+        convertCategory(target, convert, false);
+    }
+
+    /** For a reversible edit, the previous column retains deleted rows for undo. */
+    public void convertLiveCategory(Category target, IntUnaryOperator convert) {
+        convertCategory(target, convert, true);
+    }
+
+    private void convertCategory(Category target, IntUnaryOperator convert, boolean liveOnly) {
         Column source = column(target.id());
         Column replacement = new Column(target);
-        source.assigned.stream().forEach(i -> {
+        source.assigned.stream().filter(i -> !liveOnly || live.get(i)).forEach(i -> {
             if (target.type() == Category.Type.PLAIN) {
                 replacement.setAssigned(i, true);
             } else {
