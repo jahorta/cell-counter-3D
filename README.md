@@ -133,7 +133,7 @@ Hold **Shift** in Edit to see a pointing hand over a movable marker. The cursor 
 
 Use the number row or numeric keypad for integer and ordinal values. While a value is pending, Cell Counter 3D intercepts digit shortcuts such as ImageJ’s Gel Analyzer commands. Confirm with Enter or cancel with Escape. In Edit mode, typing a digit on a selected numeric marker starts a new edit.
 
-Click **Display** to expand or collapse the bottom of the window while keeping the category list the same height. Inside Display, **Compact** hides the review filters and marker display settings while keeping **Compact** and **On top** accessible. Both options are also available from the menu bar gear.
+Click **Navigation**, **Filter** or **Display** to expand or collapse each section independently. The panel resizes to preserve space for the category list. **Compact** hides review filters and marker display settings. Compact and On top are also available from the gear menu. Closing the panel saves its position, size, section states, compact mode, always-on-top setting, Z radius, All slices, bracket color and filter display preference in ImageJ preferences.
 
 The Z radius defaults to two slices on each side. **All slices** adds hollow centers outside this range. Selection brackets appear only in **Edit** mode. **Hide markers** affects the plugin layer only.
 

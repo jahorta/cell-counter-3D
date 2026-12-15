@@ -67,8 +67,9 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
     private final JPanel bottom = new JPanel();
     private final JPanel display = new JPanel();
     private final JPanel displaySettings = new JPanel();
-    private final JButton displayHeader = new JButton("\u25be  Display");
-    private boolean displayExpanded = true;
+    private final JToggleButton navigationHeader = section("Navigation");
+    private final JToggleButton filterHeader = section("Filter");
+    private final JToggleButton displayHeader = section("Display");
     private final JCheckBox compact = new JCheckBox("Compact");
     private final JCheckBox top = new JCheckBox("On top");
     private final JMenuItem properties = item("Properties\u2026", categories::properties);
@@ -221,24 +222,17 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
         reference.setWrapStyleWord(true);
         reference.setBackground(bottom.getBackground());
         bottom.add(reference);
+        bottom.add(navigationHeader);
         bottom.add(navigation);
         historyRow.setBorder(BorderFactory.createEmptyBorder(3, 0, 3, 0));
         bottom.add(historyRow);
         filter.addActionListener(e -> filterChanged());
         condition.addActionListener(e -> filterChanged());
+        bottom.add(filterHeader);
         bottom.add(filters);
         bottom.add(outsideFilter);
         nonmatches.addActionListener(e -> draw());
 
-        displayHeader.setHorizontalAlignment(SwingConstants.LEFT);
-        displayHeader.setContentAreaFilled(false);
-        displayHeader.setBorder(BorderFactory.createEmptyBorder(4, 2, 4, 2));
-        displayHeader.setMaximumSize(new Dimension(Integer.MAX_VALUE, displayHeader.getPreferredSize().height));
-        displayHeader.setAlignmentX(Component.CENTER_ALIGNMENT);
-        displayHeader.addActionListener(e -> {
-            displayExpanded = !displayExpanded;
-            resizeSections();
-        });
         bottom.add(displayHeader);
         display.setLayout(new BoxLayout(display, BoxLayout.Y_AXIS));
         displaySettings.setLayout(new BoxLayout(displaySettings, BoxLayout.Y_AXIS));
@@ -257,8 +251,7 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
         status.setBorder(BorderFactory.createEmptyBorder(4, 0, 0, 0));
         bottom.add(status);
         add(bottom, BorderLayout.SOUTH);
-        setSize(340, 565);
-        setLocationByPlatform(true);
+        restorePreferences();
         KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(this);
         Executer.addCommandListener(closeGuard);
         recoveryTimer.start();
@@ -267,6 +260,7 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
                 if (closeSessions(List.copyOf(sessions))) dispose();
             }
             @Override public void windowClosed(WindowEvent event) {
+                savePreferences();
                 Executer.removeCommandListener(closeGuard);
                 recoveryTimer.stop();
                 recovery.close();
@@ -421,6 +415,67 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
         }
     }
 
+    private JToggleButton section(String name) {
+        var header = new JToggleButton(name);
+        header.setHorizontalAlignment(SwingConstants.LEFT);
+        header.setContentAreaFilled(false);
+        header.setBorder(BorderFactory.createEmptyBorder(4, 2, 4, 2));
+        header.setMaximumSize(new Dimension(Integer.MAX_VALUE, header.getPreferredSize().height));
+        header.setAlignmentX(Component.CENTER_ALIGNMENT);
+        header.addItemListener(e -> header.setText((header.isSelected() ? "\u25be  " : "\u25b8  ") + name));
+        header.setSelected(true);
+        header.setSelected(Prefs.get("cc3d.open" + name, true));
+        header.addActionListener(e -> resizeSections());
+        return header;
+    }
+
+    private void restorePreferences() {
+        compact.setSelected(Prefs.get("cc3d.compact", false));
+        top.setSelected(Prefs.get("cc3d.top", false));
+        setAlwaysOnTop(top.isSelected());
+        radius.setValue(Math.clamp((int) Prefs.get("cc3d.radius", 2), 0, 99999));
+        all.setSelected(Prefs.get("cc3d.all", false));
+        bracket = new Color((int) Prefs.get("cc3d.bracket", Color.WHITE.getRGB()));
+        nonmatches.setSelectedIndex(Math.clamp((int) Prefs.get("cc3d.nonmatches", 0), 0, 2));
+        int x = (int) Prefs.get("cc3d.x", -100000);
+        int y = (int) Prefs.get("cc3d.y", -100000);
+        int width = (int) Prefs.get("cc3d.width", 340);
+        int height = (int) Prefs.get("cc3d.height", 565);
+        for (var device : GraphicsEnvironment.getLocalGraphicsEnvironment().getScreenDevices()) {
+            var config = device.getDefaultConfiguration();
+            Rectangle screen = config.getBounds();
+            if (!screen.contains(x, y)) continue;
+            var inset = Toolkit.getDefaultToolkit().getScreenInsets(config);
+            screen.x += inset.left;
+            screen.y += inset.top;
+            screen.width -= inset.left + inset.right;
+            screen.height -= inset.top + inset.bottom;
+            width = Math.min(screen.width, Math.max(340, width));
+            height = Math.min(screen.height, Math.max(360, height));
+            setBounds(Math.clamp(x, screen.x, screen.x + screen.width - width),
+                    Math.clamp(y, screen.y, screen.y + screen.height - height), width, height);
+            return;
+        }
+        setSize(340, 565);
+        setLocationByPlatform(true);
+    }
+
+    private void savePreferences() {
+        Prefs.set("cc3d.x", getX());
+        Prefs.set("cc3d.y", getY());
+        Prefs.set("cc3d.width", getWidth());
+        Prefs.set("cc3d.height", getHeight());
+        Prefs.set("cc3d.openNavigation", navigationHeader.isSelected());
+        Prefs.set("cc3d.openFilter", filterHeader.isSelected());
+        Prefs.set("cc3d.openDisplay", displayHeader.isSelected());
+        Prefs.set("cc3d.compact", compact.isSelected());
+        Prefs.set("cc3d.top", top.isSelected());
+        Prefs.set("cc3d.radius", (int) radius.getValue());
+        Prefs.set("cc3d.all", all.isSelected());
+        Prefs.set("cc3d.bracket", bracket.getRGB());
+        Prefs.set("cc3d.nonmatches", nonmatches.getSelectedIndex());
+    }
+
     private void resizeSections() {
         // Keep the user's category viewport height as the bottom controls grow or shrink.
         int above = getHeight() - bottom.getPreferredSize().height;
@@ -430,18 +485,21 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
 
     private void updateSections() {
         boolean review = edit.isSelected();
-        navigation.setVisible(review);
+        navigationHeader.setVisible(review);
+        navigation.setVisible(review && navigationHeader.isSelected());
         if (review && clear.getParent() == null) historyRow.add(clear);
         if (!review && clear.getParent() != null) historyRow.remove(clear);
-        filters.setVisible(review && !compact.isSelected());
+        filterHeader.setVisible(review && !compact.isSelected());
+        filters.setVisible(filterHeader.isVisible() && filterHeader.isSelected());
         outsideFilter.setVisible(filters.isVisible());
-        displayHeader.setText(displayExpanded ? "\u25be  Display" : "\u25b8  Display");
         displaySettings.setVisible(!compact.isSelected());
-        display.setVisible(displayExpanded);
+        display.setVisible(displayHeader.isSelected());
         int minimumHeight = 360;
+        if (review) minimumHeight += navigationHeader.getPreferredSize().height;
+        if (filterHeader.isVisible()) minimumHeight += filterHeader.getPreferredSize().height;
         if (filters.isVisible()) minimumHeight += filters.getPreferredSize().height + outsideFilter.getPreferredSize().height;
-        if (displayExpanded) minimumHeight += display.getPreferredSize().height;
-        setMinimumSize(new Dimension(310, minimumHeight));
+        if (display.isVisible()) minimumHeight += display.getPreferredSize().height;
+        setMinimumSize(new Dimension(Math.max(340, getJMenuBar().getPreferredSize().width + 24), minimumHeight));
         revalidate();
     }
 
