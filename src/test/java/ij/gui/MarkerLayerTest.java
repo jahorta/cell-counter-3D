@@ -51,6 +51,18 @@ class MarkerLayerTest {
         }
     }
 
+    @Test void dimmedMarkersRemainInspectableWhileHiddenOnesCannotBeHit() {
+        var layer = attach();
+        layer.review(MarkerLayer.Nonmatches.DIM, id -> false);
+        int alpha = paint().getRGB(30,40) >>> 24;
+        assertTrue(alpha > 0 && alpha < 255);
+        assertEquals(1, layer.hit(image.canvas,30,40,5));
+        layer.review(MarkerLayer.Nonmatches.HIDE, id -> false);
+        assertEquals(0, paint().getRGB(30,40));
+        assertEquals(0, layer.hit(image.canvas,30,40,5));
+        assertEquals(1, store.count("p"));
+    }
+
     @Test
     void fixedScreenRingsAlignToPixelCentersAcrossZoomAndPan() {
         attach();

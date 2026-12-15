@@ -20,6 +20,14 @@ public final class MarkerLayer extends Roi {
     private int radius = 2;
     private boolean showAll;
     private boolean hidden;
+    public enum Nonmatches { SHOW, DIM, HIDE }
+    private Nonmatches nonmatches = Nonmatches.SHOW;
+    private java.util.function.IntPredicate matches = id -> true;
+
+    public void review(Nonmatches mode, java.util.function.IntPredicate test) {
+        nonmatches = mode;
+        matches = test;
+    }
     private int selected;
     private int moving, moveDX, moveDY;
     private int inputX, inputY, inputZ;
@@ -47,6 +55,7 @@ public final class MarkerLayer extends Roi {
             double best = (double) tolerance * tolerance;
             int id;
             void check(MarkerStore.Marker m) {
+                if (nonmatches == Nonmatches.HIDE && !matches.test(m.id())) return;
                 double dx = canvas.screenXD(m.x() + 0.5) - x;
                 double dy = canvas.screenYD(m.y() + 0.5) - y;
                 double distance = dx * dx + dy * dy;
@@ -170,7 +179,13 @@ public final class MarkerLayer extends Roi {
     }
 
     private void drawMarker(Graphics2D g, int id, int x, int y, boolean filled) {
+        Composite previous = g.getComposite();
+        if (nonmatches != Nonmatches.SHOW && !matches.test(id)) {
+            if (nonmatches == Nonmatches.HIDE) return;
+            g.setComposite(AlphaComposite.SrcOver.derive(0.25f));
+        }
         drawRings(g, store, id, x, y, filled);
+        g.setComposite(previous);
         if (id == selected) {
             int r = CENTER_RADIUS + RING_STEP * store.visibleCategories().size();
             g.setColor(highlight);

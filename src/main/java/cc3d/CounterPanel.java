@@ -2,6 +2,7 @@ package cc3d;
 
 import cc3d.model.Category;
 import cc3d.model.MarkerStore.Marker;
+import cc3d.render.MarkerLayer.Nonmatches;
 import ij.ImagePlus;
 import ij.Executer;
 import ij.Prefs;
@@ -61,6 +62,8 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
     private final JPanel historyRow = row(undo, redo);
     private final JPanel navigation = row(button("Previous", () -> step(false)), position, button("Next", () -> step(true)));
     private final JPanel filters = row(filter, condition);
+    private final JComboBox<String> nonmatches = new JComboBox<>(new String[]{"Show", "Dim", "Hide"});
+    private final JPanel outsideFilter = row(new JLabel("Other markers"), nonmatches);
     private final JPanel bottom = new JPanel();
     private final JPanel display = new JPanel();
     private final JPanel displaySettings = new JPanel();
@@ -224,6 +227,8 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
         filter.addActionListener(e -> filterChanged());
         condition.addActionListener(e -> filterChanged());
         bottom.add(filters);
+        bottom.add(outsideFilter);
+        nonmatches.addActionListener(e -> draw());
 
         displayHeader.setHorizontalAlignment(SwingConstants.LEFT);
         displayHeader.setContentAreaFilled(false);
@@ -429,11 +434,12 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
         if (review && clear.getParent() == null) historyRow.add(clear);
         if (!review && clear.getParent() != null) historyRow.remove(clear);
         filters.setVisible(review && !compact.isSelected());
+        outsideFilter.setVisible(filters.isVisible());
         displayHeader.setText(displayExpanded ? "\u25be  Display" : "\u25b8  Display");
         displaySettings.setVisible(!compact.isSelected());
         display.setVisible(displayExpanded);
         int minimumHeight = 360;
-        if (filters.isVisible()) minimumHeight += filters.getPreferredSize().height;
+        if (filters.isVisible()) minimumHeight += filters.getPreferredSize().height + outsideFilter.getPreferredSize().height;
         if (displayExpanded) minimumHeight += display.getPreferredSize().height;
         setMinimumSize(new Dimension(310, minimumHeight));
         revalidate();
@@ -636,6 +642,7 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
             condition.addItem("Assigned");
             condition.addItem("Unassigned");
             condition.setEnabled(current != null && current.filter != null);
+            nonmatches.setEnabled(condition.isEnabled());
             int count = current == null ? 0 : current.store.size();
             total.setText(count + (count == 1 ? " marker" : " markers"));
             reference.setVisible(false);
@@ -681,6 +688,8 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
         tooltip.dismiss();
         for (Session s : sessions) {
             s.layer.setVisibility((int) radius.getValue(), all.isSelected(), hidden.isSelected());
+            s.layer.review(edit.isSelected() && s.filter != null ?
+                    Nonmatches.values()[nonmatches.getSelectedIndex()] : Nonmatches.SHOW, s::matches);
             s.layer.select(edit.isSelected() ? s.selected : 0, bracket);
             CanvasInput input = inputs.get(s);
             if (input != null) input.updateCursor();

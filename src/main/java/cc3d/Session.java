@@ -326,6 +326,12 @@ final class Session {
         return selected != 0 && category != null && store.assigned(selected, category);
     }
 
+    boolean matches(int marker) {
+        if (filter == null) return true;
+        if (filterChoice == null) return store.assigned(marker, filter) == assigned;
+        return store.value(marker, filter).orElse(0) == filterChoice;
+    }
+
     List<Marker> matches() {
         if (filter == null) return store.inCreationOrder();
         if (filterChoice == null) return store.matching(filter, assigned);
