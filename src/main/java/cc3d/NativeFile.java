@@ -107,6 +107,17 @@ final class NativeFile {
         return List.copyOf(definitions);
     }
 
+    static List<Category> categoriesOnly(String text) {
+        var file = new NativeFile(text);
+        if (file.sections.containsKey("image") || file.sections.containsKey("markers")) {
+            file.section("image");
+            file.section("markers");
+        }
+        var categories = file.definitions();
+        checkEmpty(file.sections);
+        return categories;
+    }
+
     static Annotations read(String text, int[] dimensions) {
         var file = new NativeFile(text);
         var image = file.section("image");

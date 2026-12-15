@@ -104,6 +104,66 @@ final class Session {
         return store.categories().stream().filter(c -> c.id().equals(category)).findFirst().orElse(null);
     }
 
+    private record CategoryState(String active, String filter, boolean assigned, Integer filterChoice,
+                                 java.util.Map<String, Integer> choices) {}
+
+    private CategoryState categoryState() {
+        return new CategoryState(category, filter, assigned, filterChoice, java.util.Map.copyOf(choices));
+    }
+
+    private void restoreCategories(Runnable restore, CategoryState state) {
+        restore.run();
+        category = state.active;
+        filter = state.filter;
+        assigned = state.assigned;
+        filterChoice = state.filterChoice;
+        choices.clear();
+        choices.putAll(state.choices);
+    }
+
+    private void editCategories(Runnable operation, String preferred) {
+        var before = categoryState();
+        var change = store.editCategories(operation);
+        activate(preferred);
+        if (filter != null && store.categories().stream().noneMatch(c -> c.id().equals(filter))) {
+            filter = null;
+            filterChoice = null;
+            assigned = true;
+        }
+        var after = categoryState();
+        record(() -> restoreCategories(change.undo(), before), () -> restoreCategories(change.redo(), after));
+    }
+
+    int assignmentsAtRisk(List<Category> incoming) {
+        return store.categories().stream().filter(c -> incoming.stream().noneMatch(next ->
+                next.id().equals(c.id()) && next.sameFormat(c))).mapToInt(c -> store.count(c.id())).sum();
+    }
+
+    void applyCategories(List<Category> incoming, boolean replace) {
+        var names = new HashSet<String>();
+        if (!replace) store.categories().forEach(c -> names.add(c.name()));
+        for (Category c : incoming) {
+            if (!names.add(c.name())) throw new IllegalArgumentException("Duplicate category " + c.name());
+        }
+        if (replace ? store.categories().equals(incoming) : incoming.isEmpty()) return;
+        editCategories(() -> {
+            var retained = new HashSet<String>();
+            if (replace) {
+                for (var old : List.copyOf(store.categories())) {
+                    if (incoming.stream().anyMatch(c -> c.id().equals(old.id()) && c.sameFormat(old))) {
+                        retained.add(old.id());
+                    } else store.removeCategory(old.id());
+                }
+            }
+            int index = 0;
+            for (Category c : incoming) {
+                if (retained.contains(c.id())) store.updateCategory(c);
+                else store.addCategory(c);
+                if (replace) store.moveCategory(c.id(), index++);
+            }
+        }, incoming.isEmpty() ? null : incoming.getFirst().id());
+    }
+
     void replace(MarkerStore replacement, Path path) {
         store = replacement;
         layer.replaceStore(store);

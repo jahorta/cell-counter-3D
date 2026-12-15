@@ -199,6 +199,33 @@ public final class MarkerStore {
     /** Retain both columns so undoing a format change also restores values on deleted rows. */
     public record FormatChange(Runnable undo, Runnable redo) {}
 
+    // Marker edits and configuration changes share the same undo stack. Retain column
+    // objects (including deleted rows), without copying every marker for a rename.
+    private Runnable configuration() {
+        var definitions = List.copyOf(order);
+        var saved = Map.copyOf(columns);
+        return () -> {
+            columns.clear();
+            columns.putAll(saved);
+            order.clear();
+            order.addAll(definitions);
+            for (Category c : order) column(c.id()).definition = c;
+            filtered = null;
+            refreshVisibility();
+        };
+    }
+
+    public FormatChange editCategories(Runnable change) {
+        Runnable before = configuration();
+        try {
+            change.run();
+            return new FormatChange(before, configuration());
+        } catch (RuntimeException ex) {
+            before.run();
+            throw ex;
+        }
+    }
+
     public FormatChange changeEmptyFormat(String key, Category.Type type, List<Category.Level> levels) {
         Column before = column(key);
         if (before.count != 0) throw new IllegalStateException("Category still has assignments");

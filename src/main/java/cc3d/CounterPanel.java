@@ -75,6 +75,10 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
     private final JMenuItem saveAs = item("Save annotations as\u2026", () -> saveAs(current, null));
     private final JMenuItem importAnnotations = item("Import Cell Counter X XML\u2026", () -> importLegacy(false));
     private final JMenuItem importDefinitions = item("Import categories from XML\u2026", () -> importLegacy(true));
+    private final Templates templates = new Templates(this, Path.of(Prefs.getPrefsDir(), "CellCounter3D", "templates"));
+    private final JMenu templateMenu = new JMenu("Templates");
+    private final JMenuItem fromFile = item("Load categories from annotations\u2026",
+            () -> template(Templates.Action.FROM_ANNOTATIONS));
     private Color bracket = Color.WHITE;
     private boolean refreshing;
     private Pending pending;
@@ -334,10 +338,17 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
         category.add(rename);
         category.add(properties);
         category.addSeparator();
+        templateMenu.add(item("Save named template\u2026", () -> template(Templates.Action.SAVE)));
+        templateMenu.add(item("Load named template\u2026", () -> template(Templates.Action.LOAD)));
+        templateMenu.addSeparator();
+        templateMenu.add(item("Export template INI\u2026", () -> template(Templates.Action.EXPORT)));
+        templateMenu.add(item("Import template INI\u2026", () -> template(Templates.Action.IMPORT)));
+        category.add(templateMenu);
+        category.add(fromFile);
         category.add(importDefinitions);
 
         // FlatLaf reserves an icon column even in text-only menus. Settings uses it for checkmarks.
-        for (JMenu menu : List.of(file, category)) {
+        for (JMenu menu : List.of(file, category, templateMenu)) {
             for (Component entry : menu.getMenuComponents()) {
                 if (entry instanceof JMenuItem item) {
                     item.putClientProperty("FlatLaf.style", "minimumIconSize: 0,16");
@@ -568,6 +579,8 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
             load.setEnabled(importAnnotations.isEnabled());
             recover.setEnabled(load.isEnabled());
             importDefinitions.setEnabled(importAnnotations.isEnabled());
+            templateMenu.setEnabled(importAnnotations.isEnabled());
+            fromFile.setEnabled(importAnnotations.isEnabled());
             addCategory.setEnabled(current != null);
             properties.setEnabled(current != null && current.active() != null);
             rename.setEnabled(properties.isEnabled());
@@ -659,6 +672,23 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
         double zoom = canvas.getMagnification();
         canvas.setSourceRect(view);
         canvas.setMagnification(zoom);
+    }
+
+    private void template(Templates.Action action) {
+        Session target = current;
+        if (!validTarget(target) || !categories.finishRename(true)) return;
+        if (pending != null) {
+            JOptionPane.showMessageDialog(this, "Confirm or cancel the pending value first.");
+            return;
+        }
+        try {
+            if (!templates.run(action, target)) return;
+            refresh();
+            status.setText(action == Templates.Action.EXPORT || action == Templates.Action.SAVE
+                    ? "Saved category template" : "Applied categories");
+        } catch (IllegalArgumentException invalid) {
+            JOptionPane.showMessageDialog(this, invalid.getMessage(), "Category templates", JOptionPane.ERROR_MESSAGE);
+        }
     }
 
     private void importLegacy(boolean categoriesOnly) {

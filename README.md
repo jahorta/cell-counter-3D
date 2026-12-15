@@ -53,6 +53,12 @@ A group is visible if any source was visible. Integer and ordinal groups use the
 
 To reuse only the definitions, choose **Categories → Import categories from XML**. This appends new categories without importing markers or requiring matching image dimensions. Give each destination a name distinct from existing categories.
 
+## Reuse categories
+
+After initializing an image, use **Categories → Templates** to save or load a named template in the ImageJ preferences directory, or exchange a standalone INI file. Templates contain definitions, order, colors, gradients, choices and visibility. They contain no image metadata or markers. The first image still starts empty.
+
+**Categories → Load categories from annotations** reads just the definitions from a native `.cc3dini` file. Image dimensions can differ. **Add** keeps existing categories and lets you rename or skip incoming names that conflict. **Replace** keeps assignments only for matching category IDs with the same type and level definitions. Review the number of affected assignments before accepting. Both operations preserve marker positions and support Undo.
+
 ## Recovery and closing images
 
 Every minute, the panel writes unsaved annotations to separate recovery files under `CellCounter3D/recovery` in the ImageJ preferences directory. A recovery copy contains committed edits only. Initializing an image offers available copies with the same original title and dimensions. Check the timestamp if several images have the same title. Cancel to defer or use **File → Recover annotations** later. Restored annotations need an explicit save. Saving or deliberately discarding the session retires its recovery copy.
