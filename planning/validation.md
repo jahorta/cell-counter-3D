@@ -1,5 +1,13 @@
 # Cell Counter 3D validation
 
+## Package and workflow checks
+
+The Java 21 clean Maven build passed 77 tests. The packaged JAR contains the ImageJ registration and plugin classes and excludes the ImageJ dependency and test classes. An isolated plugins folder with the JAR was loaded using the installed Fiji runtime and Java 21.0.9. Invoking the registered Cell Counter 3D command opened the panel from the packaged JAR. The test left the installed plugins directory unchanged.
+
+Synthetic stack checks with ImageJ 1.54p and FlatLaf 3.6.1 covered the live rule editor, value grouping, marker deletion and undo, two same-title images with independent drafts, ordinal highlighting, panel preferences and hold-to-hide. Automated checks include native round trips, folder selection, CSV compatibility, TIFF reopening, ring clipping and 1,000 randomized review edits checked against a full scan.
+
+The build retains the development version in the Maven project. For a repeatable local check run `mvn clean verify` with JDK 21 and use the resulting `target/Cell_Counter_3D.jar` in a Fiji plugins directory. The [user guide](../README.md) covers the Eclipse development launcher.
+
 ## Large-stack probe
 
 Run `ij.gui.CounterBenchmark` from the test sources with the packaged plugin and Fiji's ImageJ JAR. This manual probe uses Java 21, a 2 GiB heap, 5,000 markers and 20 integer categories with half of the assignments populated. The virtual viewing area covers a 1024 × 768 plane at 1× zoom. The distributed case visits five of 40 slices, show-all visits all 40, and the dense case puts all markers on one slice. Each measurement uses 15 warmups and 60 batches. The timings describe this local offscreen ImageJ run. They exclude physical display refresh and operating system input latency.

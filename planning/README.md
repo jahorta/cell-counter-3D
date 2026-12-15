@@ -1,6 +1,6 @@
 # Cell Counter 3D planning
 
-Discussion draft. This describes proposed behavior, not features available in the current build.
+This design record includes the implemented workflows, examples and proposed checks. See the [user guide](../README.md) for current controls and the [validation record](validation.md) for measurements and release checks.
 
 ## Confirmed direction
 
@@ -54,7 +54,7 @@ Use one narrow, resizable floating window. Preserve space for the image by stack
 1. Menus for files, categories, export and preferences.
 2. **Initialize** and **Save** above the image selector. Initialize acts on ImageJ's active image even when the selector is empty or shows another image. The user never needs to select a new image in the plugin before initializing it.
 3. Selector for initialized images, then the Add / Remove and Edit mode controls.
-4. Category list with an add button and total marker count. Each row has an eye toggle, color, name, live assignment count and context menu. Click the row to select a category and drag to reorder. Omit category type icons initially.
+4. Category list with an add button and total marker count. Each row has an eye toggle, color, type icon, name, live assignment count, properties button and context menu. Click the row to select a category and drag to reorder.
 5. Individually collapsible navigation, filtering and display sections, then a short status line.
 
 Support configurable always-on-top and compact counting modes. Remember window size, position and collapsed sections across sessions. Let users remap all shortcuts and save their bindings in ImageJ preferences.
@@ -278,7 +278,7 @@ Use stable, unique category IDs with a restricted alphabet and reserve section n
 
 Counting markers that satisfy a combination of categories is a primary feature. A marker contributes to only one exact combination, regardless of how many slices display it. A condition on an absent tag tests assignment only. It carries no biological interpretation.
 
-**Counts → Combinations** shows the active image's observed groups, including single assignments and markers with no assignments. Named rules filter markers before grouping. The table includes hidden categories and ignores review filters. Integer, ordinal and categorical values can each be separated independently. Categorical rules support equality by choice. The table and template settings are implemented. CSV export remains a separate phase.
+**Counts → Combinations** shows the active image's observed groups, including single assignments and markers with no assignments. Named rules filter markers before grouping. The table includes hidden categories and ignores review filters. Integer, ordinal and categorical values can each be separated independently. Categorical rules support equality by choice. **Export** offers image counts, folder counts and annotated TIFF copies.
 
 Show the active image's total marker count and update each category's assigned marker count as annotations change. For example, three markers with Puncta values of 7, 0 and unassigned give a Puncta count of **2**. Changing 7 to 12 leaves that count unchanged. Clearing the zero assignment reduces it to **1**.
 
@@ -371,19 +371,25 @@ Route edits, undo and redo through the same mutation methods. Update slice membe
 
 Verify that saving with a filter active still writes every live marker, including hidden markers, and preserves zero values and unassigned categories after reload. Compare index results with a full scan after randomized add, move, delete, reclassify, undo and redo sequences. Benchmark evenly distributed stacks, dense single planes and show-all mode in Fiji. Measure candidate lookup, painting, click selection, allocation and memory separately. Record median and 95th percentile timings before deciding on further indexes.
 
-## Suggested implementation order
+## Implemented milestones
 
 1. Set up Java 21, Maven, Fiji dependencies and plugin registration.
 2. Build and unit-test the marker model, categories, Z indexing and filtering.
 3. Prototype rendering in Fiji to check overlays, concentric rings, zoom behavior and Z-stack performance.
 4. Integrate the Swing control panel with the tested model and renderer.
+5. Support native loading, recovery, category templates and reversible category management.
+6. Count exclusive combinations, save named rules and support value grouping.
+7. Export active, separate and combined counts, including saved count folders.
+8. Export annotated RGB copies of the current slice or Z-stack.
+9. Remember preferences, remap shortcuts, refine review controls and restore pending input per image.
+10. Verify indexed navigation, benchmark large stacks, check legacy coordinates and launch the packaged JAR in Fiji.
 
-## Open design questions
+## Interaction decisions
 
 ### 1. Multi-image workspace
 
-- What if there is no valid previous category?
-- Should the first click on an inactive image also place a marker?
+- Fall back to the first category when no previous category is available. An empty list requires the user to add or load a definition.
+- A counting click on a participating image activates it. An unfinished draft belongs to its original session and restores its original category and mode.
 
 ### 2. Reusable category configuration decisions
 
@@ -392,7 +398,7 @@ Verify that saving with a filter active still writes every live marker, includin
 
 ### 3. Editing and counting controls
 
-- If an ordinary edit makes the current marker fail the filter, how should it appear until the user moves on?
-- Which modifier should apply a category on click without conflicting with ImageJ or Shift + drag?
-- How should users define and revise ordinal levels?
-- Which keyboard and wheel bindings work alongside ImageJ zoom and stack navigation?
+- A marker that leaves the filter retains selection and follows the chosen Show, Dim or Hide setting.
+- Alt-click applies the active category in Edit. Shift-drag moves a marker.
+- Define ordinal levels in category properties and review existing assignments when changing their format.
+- Alt-wheel adjusts a value. Unmodified wheel events go to ImageJ. The gear menu configures keyboard commands.

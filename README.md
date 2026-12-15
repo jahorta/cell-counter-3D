@@ -1,8 +1,6 @@
 # Cell Counter 3D
 
-A Fiji plugin for manual annotation of image stacks. This development build
-connects a shared Swing panel to independent annotation sessions and live
-ImageJ overlays. Use test data while the file workflow is in development.
+A Java 21 Fiji plugin for manual annotation of image stacks. Use a shared panel to annotate independent images, count category combinations and export counts or annotated TIFF copies. See [validation results](planning/validation.md) for package checks, legacy import and large-stack performance.
 
 ## Run or debug in Eclipse
 
@@ -20,9 +18,7 @@ Use JDK 21 and Maven 3.9 or later.
 mvn clean verify
 ```
 
-Copy `target/Cell_Counter_3D.jar` into Fiji's `plugins/` directory, restart
-Fiji using Java 21 and choose **Plugins → Cell Counter 3D**. Fiji supplies
-the ImageJ API. JUnit is used only in tests.
+Copy `target/Cell_Counter_3D.jar` into Fiji's `plugins/` directory, restart Fiji using Java 21 and choose **Plugins → Cell Counter 3D**. Keep a single copy of the plugin in the installation. Fiji supplies the ImageJ API. JUnit is used only in tests.
 
 ## First counting pass
 
