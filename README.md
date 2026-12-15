@@ -53,7 +53,11 @@ A group is visible if any source was visible. Integer and ordinal groups use the
 
 To reuse only the definitions, choose **Categories → Import categories from XML**. This appends new categories without importing markers or requiring matching image dimensions. Give each destination a name distinct from existing categories.
 
-## Closing the panel
+## Recovery and closing images
+
+Every minute, the panel writes unsaved annotations to separate recovery files under `CellCounter3D/recovery` in the ImageJ preferences directory. A recovery copy contains committed edits only. Initializing an image offers available copies with the same original title and dimensions. Check the timestamp if several images have the same title. Cancel to defer or use **File → Recover annotations** later. Restored annotations need an explicit save. Saving or deliberately discarding the session retires its recovery copy.
+
+Closing a participating image through ImageJ’s Close command offers **Save**, **Discard** and **Cancel** for unsaved annotations. Confirm or cancel pending numeric input first. If another plugin closes an image directly, the panel keeps its unsaved annotations available to save.
 
 **Closing Cell Counter 3D also closes all initialized images.** Other images stay open, even if their titles start with `CC3D - `. The panel asks about unsaved annotations before closing any images. Cancelling at this stage keeps all images open.
 

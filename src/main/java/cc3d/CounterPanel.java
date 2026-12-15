@@ -3,6 +3,8 @@ package cc3d;
 import cc3d.model.Category;
 import cc3d.model.MarkerStore.Marker;
 import ij.ImagePlus;
+import ij.Executer;
+import ij.Prefs;
 import ij.WindowManager;
 import ij.gui.ImageCanvas;
 
@@ -33,6 +35,13 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
     private final JButton undo = button("Undo", () -> history(true));
     private final JButton redo = button("Redo", () -> history(false));
     private final JLabel status = new JLabel("Activate an image and click Initialize");
+    private final Recovery recovery = new Recovery(Path.of(Prefs.getPrefsDir(), "CellCounter3D", "recovery"), message -> {
+        status.setText(message);
+        status.setToolTipText(message);
+    });
+    private final Timer recoveryTimer = new Timer(60_000, e -> sessions.forEach(recovery::capture));
+    private final ij.CommandListener closeGuard = this::guardClose;
+    private boolean closing;
     private final JLabel total = new JLabel("0 markers");
     private final JLabel position = new JLabel("\u2014", SwingConstants.CENTER);
     private final JTextArea reference = new JTextArea();
@@ -62,6 +71,7 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
     private final JMenuItem properties = item("Properties\u2026", categories::properties);
     private final JMenuItem rename = item("Rename", categories::rename);
     private final JMenuItem load = item("Load annotations\u2026", () -> load(current, null));
+    private final JMenuItem recover = item("Recover annotations\u2026", () -> findRecovery(current, true));
     private final JMenuItem saveAs = item("Save annotations as\u2026", () -> saveAs(current, null));
     private final JMenuItem importAnnotations = item("Import Cell Counter X XML\u2026", () -> importLegacy(false));
     private final JMenuItem importDefinitions = item("Import categories from XML\u2026", () -> importLegacy(true));
@@ -109,6 +119,7 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
                     continue;
                 }
                 if (!s.dirty) detach(s);
+                else recovery.capture(s);
             }
             refresh();
         }
@@ -231,29 +242,16 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
         setSize(340, 565);
         setLocationByPlatform(true);
         KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(this);
+        Executer.addCommandListener(closeGuard);
+        recoveryTimer.start();
         addWindowListener(new WindowAdapter() {
             @Override public void windowClosing(WindowEvent event) {
-                if (!categories.finishRename(true)) return;
-                var closing = List.copyOf(sessions);
-                for (Session s : closing) {
-                    if (!s.dirty) continue;
-                    int answer = JOptionPane.showOptionDialog(CounterPanel.this, "Save changes to " + s.title + "?",
-                            "Unsaved annotations", JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE,
-                            null, new String[]{"Save", "Discard", "Cancel"}, "Save");
-                    if (answer != 1 && (answer != 0 || !save(s))) return;
-                }
-                // Modal ImageJ save prompts can dispatch windowClosed events for earlier images.
-                for (Session s : closing) {
-                    var window = s.image.getWindow();
-                    if (window == null || window.isClosed() || window.getImagePlus() != s.image) continue;
-                    if (!s.closeImage(window::close)) {
-                        refresh();
-                        return;
-                    }
-                }
-                dispose();
+                if (closeSessions(List.copyOf(sessions))) dispose();
             }
             @Override public void windowClosed(WindowEvent event) {
+                Executer.removeCommandListener(closeGuard);
+                recoveryTimer.stop();
+                recovery.close();
                 tooltip.dismiss();
                 KeyboardFocusManager.getCurrentKeyboardFocusManager().removeKeyEventDispatcher(CounterPanel.this);
                 List.copyOf(sessions).forEach(CounterPanel.this::detach);
@@ -264,11 +262,67 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
         refresh();
     }
 
+    // ImageWindow's own listener issues ImageJ's Close command before other window listeners run.
+    private String guardClose(String command) {
+        boolean allImages = "Close All".equals(command);
+        if (!allImages && !"Close".equals(command)) return command;
+        Window active = WindowManager.getActiveWindow();
+        if (!allImages && active != null && !(active instanceof ij.gui.ImageWindow)) return command;
+        ImagePlus target = WindowManager.getCurrentImage();
+        var task = new java.util.concurrent.FutureTask<String>(() -> {
+            var affected = sessions.stream().filter(s -> (allImages || s.image == target)
+                    && s.image.getWindow() != null).toList();
+            if (affected.isEmpty()) return command;
+            // Let ImageJ finish Close All for images that do not belong to this panel.
+            return closeSessions(affected) && allImages ? command : null;
+        });
+        if (EventQueue.isDispatchThread()) task.run();
+        else EventQueue.invokeLater(task);
+        try {
+            return task.get();
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+        } catch (java.util.concurrent.ExecutionException ex) {
+            ij.IJ.handleException(ex.getCause());
+        }
+        return null;
+    }
+
+    private boolean closeSessions(List<Session> targets) {
+        if (closing || !categories.finishRename(true)) return false;
+        closing = true;
+        try {
+            if (pending != null && targets.contains(current)) {
+                JOptionPane.showMessageDialog(this, "Confirm or cancel the pending value before closing.");
+                return false;
+            }
+            for (Session s : targets) {
+                if (!s.dirty) continue;
+                int answer = JOptionPane.showOptionDialog(this, "Save changes to " + s.title + "?",
+                        "Unsaved annotations", JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE,
+                        null, new String[]{"Save", "Discard", "Cancel"}, "Save");
+                if (answer != 1 && (answer != 0 || !save(s))) return false;
+            }
+            for (Session s : targets) {
+                var window = s.image.getWindow();
+                if (window != null && !window.isClosed() && window.getImagePlus() == s.image
+                        && !s.closeImage(window::close)) return false;
+                recovery.retire(s);
+                if (sessions.contains(s)) detach(s);
+            }
+            return true;
+        } finally {
+            closing = false;
+            refresh();
+        }
+    }
+
     private JMenuBar menuBar() {
         var bar = new JMenuBar();
         var file = bar.add(new JMenu("File"));
         file.add(item("Initialize image", this::initialize));
         file.add(load);
+        file.add(recover);
         file.add(importAnnotations);
         file.add(linkedItem("Save annotations", save));
         file.add(saveAs);
@@ -399,6 +453,23 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
         sessions.add(s);
         attachInput(s);
         activate(s);
+        findRecovery(s, false);
+    }
+
+    private void findRecovery(Session target, boolean manual) {
+        if (!validTarget(target)) return;
+        recovery.find(target, copies -> {
+            if (!validTarget(target) || closing || (!manual && (target.dirty || target.annotationPath != null))) return;
+            if (copies.isEmpty()) {
+                if (manual) status.setText("No recovery copies for this image");
+                return;
+            }
+            var copy = (Recovery.Copy) JOptionPane.showInputDialog(this,
+                    "Recovery copies for " + target.title + " [" + target.image.getID() + "]\n"
+                    + "Check the image and choose a copy to review. Cancel keeps the copies for later.",
+                    "Recover annotations", JOptionPane.QUESTION_MESSAGE, null, copies.toArray(), copies.getFirst());
+            if (copy != null) load(target, copy.path(), copy);
+        });
     }
 
     private boolean countingEnabled() {
@@ -495,6 +566,7 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
             saveAs.setEnabled(save.isEnabled());
             importAnnotations.setEnabled(current != null && current.image.getWindow() != null);
             load.setEnabled(importAnnotations.isEnabled());
+            recover.setEnabled(load.isEnabled());
             importDefinitions.setEnabled(importAnnotations.isEnabled());
             addCategory.setEnabled(current != null);
             properties.setEnabled(current != null && current.active() != null);
@@ -613,6 +685,7 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
         cancelInput();
         try {
             target.install(result, categoriesOnly);
+            if (!categoriesOnly) recovery.retire(target);
         } catch (IllegalArgumentException invalid) {
             JOptionPane.showMessageDialog(this, invalid.getMessage(), "Import failed", JOptionPane.ERROR_MESSAGE);
             return;
@@ -629,6 +702,10 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
     }
 
     private void load(Session target, Path dropped) {
+        load(target, dropped, null);
+    }
+
+    private void load(Session target, Path dropped, Recovery.Copy copy) {
         if (!validTarget(target) || !categories.finishRename(true)) return;
         if (pending != null) {
             JOptionPane.showMessageDialog(this, "Confirm or cancel the pending value before loading.");
@@ -657,10 +734,12 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
                 JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) return;
         if (!validTarget(target)) return;
         cancelInput();
-        target.replace(data.store(), path);
+        recovery.retire(target);
+        target.replace(data.store(), recovery.managed(path) ? null : path);
+        if (copy != null) recovery.resume(target, copy);
         if (edit.isSelected() && target.step(true)) center();
         refresh();
-        status.setText("Loaded " + path.getFileName());
+        status.setText(copy == null ? "Loaded " + path.getFileName() : "Recovered annotations. Save to keep them.");
     }
 
     private boolean save(Session s) {
@@ -684,7 +763,7 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
         if (chooser.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) return false;
         Path path = chooser.getSelectedFile().toPath().toAbsolutePath().normalize();
         if (!path.toString().toLowerCase(java.util.Locale.ROOT).endsWith(".cc3dini")) path = Path.of(path + ".cc3dini");
-        if (path.equals(protectedFile)) {
+        if (path.equals(protectedFile) || recovery.managed(path)) {
             JOptionPane.showMessageDialog(this, "Choose a different file to preserve the annotations being loaded.");
             return false;
         }
@@ -702,6 +781,7 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
         if (success == null) return false;
         s.annotationPath = path;
         s.dirty = false;
+        recovery.retire(s);
         refresh();
         status.setText("Saved " + path.getFileName());
         return true;
