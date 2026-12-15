@@ -687,9 +687,7 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
         choiceRow.setVisible(categorical);
         if (!categorical) return;
         choiceCounts.clear();
-        for (Marker m : current.store.matching(c.id(), true)) {
-            choiceCounts.merge(current.store.value(m.id(), c.id()).orElseThrow(), 1, Integer::sum);
-        }
+        current.store.forEachValue(c.id(), value -> choiceCounts.merge(value, 1, Integer::sum));
         choices.setModel(new DefaultComboBoxModel<>(c.levels().toArray(Category.Level[]::new)));
         int value = current.choice();
         for (Category.Level level : c.levels()) if (level.id() == value) choices.setSelectedItem(level);
@@ -758,9 +756,8 @@ final class CounterPanel extends JFrame implements KeyEventDispatcher {
                 ordinalReference(c);
                 reference.setVisible(true);
             }
-            var matches = current.matches();
-            int i = current.selected == 0 ? -1 : matches.indexOf(current.store.marker(current.selected));
-            position.setText((i < 0 ? "\u2014" : i + 1) + " / " + matches.size());
+            var where = current.store.position(current.selected, current.filter, current.assigned, current.filterChoice);
+            position.setText((where.index() == 0 ? "\u2014" : where.index()) + " / " + where.total());
             status.setText(current.image.getWindow() == null ? "Image closed \u2022 save annotations" :
                     c == null ? "Create your first category" : edit.isSelected() ?
                     "Click a marker to edit" : "Click to add \u2022 Alt-click to remove");

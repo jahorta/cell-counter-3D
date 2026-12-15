@@ -340,14 +340,10 @@ final class Session {
     }
 
     boolean step(boolean forward) {
-        var list = matches();
-        for (var marker : forward ? list : list.reversed()) {
-            if (selected == 0 || (forward ? marker.id() > selected : marker.id() < selected)) {
-                selected = marker.id();
-                return true;
-            }
-        }
-        return false;
+        var next = store.adjacent(selected, filter, assigned, filterChoice, forward);
+        if (next.isEmpty()) return false;
+        selected = next.getAsInt();
+        return true;
     }
 
     private void record(Runnable reverse, Runnable repeat) {

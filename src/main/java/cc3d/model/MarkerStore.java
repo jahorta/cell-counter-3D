@@ -72,11 +72,13 @@ public final class MarkerStore {
     private int size;
     private Column filtered;
     private boolean requireAssigned;
+    private Integer requiredChoice;
     private final BitSet matches = new BitSet();
 
     private void refreshMatch(int row) {
         if (filtered != null) {
-            matches.set(row, live.get(row) && filtered.assigned.get(row) == requireAssigned);
+            matches.set(row, live.get(row) && filtered.assigned.get(row) == requireAssigned
+                    && (requiredChoice == null || filtered.values[row] == requiredChoice));
         }
     }
 
@@ -330,27 +332,57 @@ public final class MarkerStore {
     }
 
     // Cache only the most recent filter. Never expose the mutable membership bits.
-    private BitSet filter(String key, boolean assigned) {
+    private BitSet filter(String key, boolean assigned, Integer choice) {
+        if (key == null) return live;
         Column c = column(key);
-        if (filtered != c || requireAssigned != assigned) {
+        if (filtered != c || requireAssigned != assigned || !java.util.Objects.equals(requiredChoice, choice)) {
+            if (choice != null && (!assigned || !c.definition.accepts(choice))) {
+                throw new IllegalArgumentException("Invalid filter choice");
+            }
             filtered = c;
             requireAssigned = assigned;
+            requiredChoice = choice;
             matches.clear();
             matches.or(live);
             if (assigned) matches.and(c.assigned);
             else matches.andNot(c.assigned);
+            if (choice != null) {
+                for (int i = matches.nextSetBit(0); i >= 0; i = matches.nextSetBit(i + 1)) {
+                    if (c.values[i] != choice) matches.clear(i);
+                }
+            }
         }
         return matches;
     }
 
     public List<Marker> matching(String key, boolean assigned) {
-        return filter(key, assigned).stream().mapToObj(markers::get).toList();
+        return filter(key, assigned, null).stream().mapToObj(markers::get).toList();
+    }
+
+    public void forEachValue(String key, java.util.function.IntConsumer visit) {
+        Column c = column(key);
+        if (c.values == null) throw new IllegalArgumentException("Expected a value category");
+        for (int i = c.assigned.nextSetBit(0); i >= 0; i = c.assigned.nextSetBit(i + 1)) {
+            if (live.get(i)) visit.accept(c.values[i]);
+        }
+    }
+
+    public record Position(int index, int total) {}
+
+    public Position position(int id, String key, boolean assigned, Integer choice) {
+        BitSet rows = filter(key, assigned, choice);
+        int index = id > 0 && rows.get(id - 1) ? rows.get(0, id).cardinality() : 0;
+        return new Position(index, rows.cardinality());
     }
 
     /** Return the adjacent match in creation order, without wrapping. */
     public OptionalInt adjacent(int id, String key, boolean assigned, boolean forward) {
-        int current = row(id);
-        BitSet rows = filter(key, assigned);
+        return adjacent(id, key, assigned, null, forward);
+    }
+
+    public OptionalInt adjacent(int id, String key, boolean assigned, Integer choice, boolean forward) {
+        BitSet rows = filter(key, assigned, choice);
+        int current = id == 0 ? (forward ? -1 : markers.size()) : row(id);
         int next = forward ? rows.nextSetBit(current + 1) : rows.previousSetBit(current - 1);
         return next < 0 ? OptionalInt.empty() : OptionalInt.of(next + 1);
     }
